@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime
@@ -47,6 +48,21 @@ def init_db():
             CREATE TABLE IF NOT EXISTS sobriety_profile (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 start_date TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sos_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                situation_text TEXT,
+                craving INTEGER
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS support_contact (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                name TEXT NOT NULL,
+                contact TEXT NOT NULL
             )
         """)
 
@@ -150,6 +166,127 @@ def mark_done(reminder_id):
         )
 
 
+def save_sos_entry(situation_text, craving):
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO sos_entries (created_at, situation_text, craving)
+            VALUES (?, ?, ?)
+            """,
+            (
+                datetime.now().isoformat(timespec="seconds"),
+                situation_text.strip(),
+                craving,
+            ),
+        )
+
+
+def load_support_contact():
+    with closing(get_conn()) as conn:
+        return conn.execute(
+            "SELECT name, contact FROM support_contact WHERE id = 1"
+        ).fetchone()
+
+
+def save_support_contact(name, contact):
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO support_contact (id, name, contact)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                contact = excluded.contact
+            """,
+            (name.strip(), contact.strip()),
+        )
+
+
+def phone_link(contact):
+    """Return a safe tel link when the saved contact resembles a phone number."""
+    normalized = re.sub(r"[^\d+]", "", contact)
+    return f"tel:{normalized}" if normalized else None
+
+
+def render_sos():
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+
+    st.header("Мне сейчас тяжело")
+    st.write(
+        "Сейчас важно не оставаться с этим в одиночку. "
+        "Давай сосредоточимся на ближайших 10 минутах."
+    )
+
+    st.subheader("Что сделать прямо сейчас")
+    actions = [
+        "Перейти в безопасное место",
+        "Убрать доступ к веществам",
+        "Выпить воды",
+        "Сделать 10 медленных вдохов и выдохов",
+        "Написать или позвонить человеку поддержки",
+        "Отложить любое импульсивное решение на 10 минут",
+    ]
+    for index, action in enumerate(actions):
+        st.checkbox(action, key=f"sos_action_{index}")
+
+    st.subheader("Позвонить человеку поддержки")
+    support_contact = load_support_contact()
+    if support_contact:
+        support_name, support_details = support_contact
+        st.write(f"**{support_name}:** {support_details}")
+        call_url = phone_link(support_details)
+        if call_url:
+            st.link_button(
+                "Позвонить человеку поддержки",
+                call_url,
+                use_container_width=True,
+                type="primary",
+            )
+        else:
+            st.info(
+                "Используйте сохранённый способ связи, чтобы написать "
+                "человеку поддержки."
+            )
+    else:
+        st.info("Сначала добавьте контакт вручную на вкладке «Помощь».")
+
+    st.subheader("Дыхание")
+    st.write("Повторите этот спокойный цикл несколько раз:")
+    breath_columns = st.columns(3)
+    breath_columns[0].metric("Вдох", "4 секунды")
+    breath_columns[1].metric("Задержка", "2 секунды")
+    breath_columns[2].metric("Выдох", "6 секунд")
+
+    craving = st.slider(
+        "Насколько сильно сейчас хочется употребить?",
+        min_value=0,
+        max_value=10,
+        value=0,
+    )
+    if craving >= 8:
+        st.error(
+            "Тяга сейчас очень сильная. Свяжитесь с человеком поддержки и "
+            "обратитесь к специалисту. При непосредственной угрозе жизни или "
+            "передозировке вызовите экстренную службу."
+        )
+
+    with st.form("sos_form"):
+        situation_text = st.text_area(
+            "Что произошло?",
+            placeholder="Можно коротко описать ситуацию...",
+        )
+        if st.form_submit_button("Сохранить SOS-запись", use_container_width=True):
+            save_sos_entry(situation_text, craving)
+            st.success("SOS-запись сохранена. Вы уже сделали важный шаг.")
+
+    st.caption(
+        "Раздел не заменяет медицинскую или экстренную помощь. "
+        "Не меняйте назначенные лекарства без консультации со специалистом."
+    )
+
+
 init_db()
 
 st.markdown(
@@ -178,6 +315,17 @@ st.markdown(
 
 st.title(f"🫶 {APP_NAME}")
 st.caption("Демо-приложение для поддержки людей, стремящихся сохранять трезвость.")
+
+if "page" not in st.session_state:
+    st.session_state.page = "home"
+
+if st.session_state.page == "sos":
+    render_sos()
+    st.stop()
+
+if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
+    st.session_state.page = "sos"
+    st.rerun()
 
 sobriety_start_date = load_sobriety_start_date()
 if sobriety_start_date:
@@ -324,10 +472,19 @@ with tab_help:
     st.write("**Единый экстренный номер во многих странах Европы и в России: 112.**")
 
     st.markdown("### Моя сеть поддержки")
-    support_person = st.text_input("Имя человека")
-    support_phone = st.text_input("Телефон или другой контакт")
-    if support_person and support_phone:
-        st.success(f"Контакт для демо: {support_person} — {support_phone}")
+    saved_contact = load_support_contact()
+    saved_name, saved_details = saved_contact or ("", "")
+    with st.form("support_contact_form"):
+        support_person = st.text_input("Имя человека", value=saved_name)
+        support_phone = st.text_input(
+            "Телефон или другой контакт", value=saved_details
+        )
+        if st.form_submit_button("Сохранить контакт", use_container_width=True):
+            if support_person.strip() and support_phone.strip():
+                save_support_contact(support_person, support_phone)
+                st.success("Контакт поддержки сохранён.")
+            else:
+                st.error("Заполните имя и контакт.")
 
     st.markdown("### В будущей версии")
     st.write(
