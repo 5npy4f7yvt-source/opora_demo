@@ -9,6 +9,9 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from patterns import (confirmed_patterns_payload, create_patterns_table,
+                      load_patterns, recalculate_patterns, set_pattern_status)
+
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
 
@@ -152,6 +155,7 @@ def init_db():
                 updated_at TEXT NOT NULL
             )
         """)
+        create_patterns_table(conn)
         conn.execute("""
             INSERT OR IGNORE INTO daily_motivation_settings
             (id, enabled, reminder_time) VALUES (1, 1, '09:00')
@@ -221,6 +225,7 @@ def save_checkin(mood, stress, craving, sleep, trigger_text, note):
                 note.strip(),
             ),
         )
+        recalculate_patterns(conn)
 
 
 def load_checkins():
@@ -302,6 +307,7 @@ def complete_sos_entry(entry_id, actions, primary_action, craving_after,
              stress_after, improvement, comment.strip(),
              completed_at.isoformat(timespec="seconds"), duration, entry_id),
         )
+        recalculate_patterns(conn)
 
 
 def load_completed_sos_entries():
@@ -647,6 +653,76 @@ def profile_list_editor(title, category, column, caption):
                 st.success("Сохранено.")
 
 
+def update_pattern_status(pattern_id, status):
+    """Store a pattern decision without touching any source observation."""
+    with closing(get_conn()) as conn, conn:
+        set_pattern_status(conn, pattern_id, status)
+
+
+def get_confirmed_patterns_context():
+    """Return local structured confirmed patterns for a future integration."""
+    with closing(get_conn()) as conn:
+        return confirmed_patterns_payload(conn)
+
+
+def render_personal_patterns():
+    st.subheader("Мои закономерности")
+    st.caption(
+        "Опора ищет только простые повторения в локальных записях. Это не прогноз, "
+        "не диагноз и не утверждение о причинах."
+    )
+    with closing(get_conn()) as conn, conn:
+        recalculate_patterns(conn)
+        patterns = load_patterns(conn)
+    confirmed = [item for item in patterns if item["status"] == "confirmed"]
+    pending = [item for item in patterns if item["status"] == "pending"]
+
+    st.markdown("#### Я подтвердил")
+    if not confirmed:
+        st.caption("Пока нет подтверждённых закономерностей.")
+    for item in confirmed:
+        with st.container(border=True):
+            st.write(item["text"])
+            with st.expander("Почему Опора это заметила?"):
+                st.write(item["evidence"]["explanation"])
+                st.caption(f"Основано на записях: {item['record_count']}")
+            confirm_delete = st.checkbox(
+                "Подтверждаю удаление вывода",
+                key=f"pattern_delete_confirm_{item['id']}",
+            )
+            if st.button("Удалить закономерность", key=f"pattern_delete_{item['id']}",
+                         disabled=not confirm_delete):
+                update_pattern_status(item["id"], "deleted")
+                st.success("Закономерность удалена. Исходные check-in и SOS-записи сохранены.")
+                st.rerun()
+
+    st.markdown("#### Опора заметила")
+    if not pending:
+        st.info(
+            "Опора пока собирает информацию. Со временем здесь могут появиться "
+            "персональные закономерности."
+        )
+    for item in pending:
+        with st.container(border=True):
+            st.markdown("**Я заметил кое-что**")
+            st.write(item["text"])
+            st.write("Похоже ли это на твою ситуацию?")
+            with st.expander("Почему Опора это заметила?"):
+                st.write(item["evidence"]["explanation"])
+                st.caption(f"Основано на записях: {item['record_count']}")
+            yes, no, unsure = st.columns(3)
+            if yes.button("Да, похоже", key=f"pattern_yes_{item['id']}",
+                          use_container_width=True):
+                update_pattern_status(item["id"], "confirmed")
+                st.rerun()
+            if no.button("Нет", key=f"pattern_no_{item['id']}", use_container_width=True):
+                update_pattern_status(item["id"], "rejected")
+                st.rerun()
+            if unsure.button("Не уверен", key=f"pattern_unsure_{item['id']}",
+                             use_container_width=True):
+                st.info("Хорошо. Вывод останется неподтверждённым, к нему можно вернуться позже.")
+
+
 def render_profile():
     if st.button("← Вернуться на главный экран"):
         st.session_state.page = "home"
@@ -678,6 +754,10 @@ def render_profile():
         for heading, values in summary:
             st.markdown(f"**{heading}**")
             st.write(" • ".join(values) if values else "Пока не заполнено")
+
+    st.divider()
+    render_personal_patterns()
+    st.divider()
 
     profile_list_editor("Мои цели", "goals", "Цель",
         "Например: восстановить отношения с семьёй, вернуться в спорт, наладить здоровье, найти работу.")
