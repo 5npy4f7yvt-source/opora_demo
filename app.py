@@ -1,10 +1,13 @@
 import sqlite3
-from datetime import datetime, date
+from contextlib import closing
+from datetime import date, datetime
+from pathlib import Path
+
 import pandas as pd
 import streamlit as st
 
 APP_NAME = "Опора"
-DB_FILE = "opora.db"
+DB_FILE = Path(__file__).resolve().with_name("opora.db")
 
 st.set_page_config(
     page_title=f"{APP_NAME} — поддержка трезвости",
@@ -15,99 +18,94 @@ st.set_page_config(
 def get_conn():
     return sqlite3.connect(DB_FILE, check_same_thread=False)
 
+
 def init_db():
-    conn = get_conn()
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS checkins (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            created_at TEXT NOT NULL,
-            mood INTEGER NOT NULL,
-            stress INTEGER NOT NULL,
-            craving INTEGER NOT NULL,
-            sleep INTEGER NOT NULL,
-            trigger_text TEXT,
-            note TEXT
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS reminders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            reminder_date TEXT NOT NULL,
-            reminder_time TEXT NOT NULL,
-            category TEXT NOT NULL,
-            done INTEGER NOT NULL DEFAULT 0
-        )
-    """)
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn, conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS checkins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                mood INTEGER NOT NULL,
+                stress INTEGER NOT NULL,
+                craving INTEGER NOT NULL,
+                sleep INTEGER NOT NULL,
+                trigger_text TEXT,
+                note TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS reminders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                reminder_date TEXT NOT NULL,
+                reminder_time TEXT NOT NULL,
+                category TEXT NOT NULL,
+                done INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+
 
 def save_checkin(mood, stress, craving, sleep, trigger_text, note):
-    conn = get_conn()
-    conn.execute(
-        """
-        INSERT INTO checkins
-        (created_at, mood, stress, craving, sleep, trigger_text, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            datetime.now().isoformat(timespec="seconds"),
-            mood,
-            stress,
-            craving,
-            sleep,
-            trigger_text.strip(),
-            note.strip(),
-        ),
-    )
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO checkins
+            (created_at, mood, stress, craving, sleep, trigger_text, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                datetime.now().isoformat(timespec="seconds"),
+                mood,
+                stress,
+                craving,
+                sleep,
+                trigger_text.strip(),
+                note.strip(),
+            ),
+        )
+
 
 def load_checkins():
-    conn = get_conn()
-    df = pd.read_sql_query(
-        "SELECT * FROM checkins ORDER BY created_at ASC",
-        conn,
-    )
-    conn.close()
+    with closing(get_conn()) as conn:
+        df = pd.read_sql_query(
+            "SELECT * FROM checkins ORDER BY created_at ASC",
+            conn,
+        )
     if not df.empty:
         df["created_at"] = pd.to_datetime(df["created_at"])
     return df
 
+
 def save_reminder(title, reminder_date, reminder_time, category):
-    conn = get_conn()
-    conn.execute(
-        """
-        INSERT INTO reminders
-        (title, reminder_date, reminder_time, category)
-        VALUES (?, ?, ?, ?)
-        """,
-        (title.strip(), str(reminder_date), str(reminder_time), category),
-    )
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO reminders
+            (title, reminder_date, reminder_time, category)
+            VALUES (?, ?, ?, ?)
+            """,
+            (title.strip(), str(reminder_date), str(reminder_time), category),
+        )
+
 
 def load_reminders():
-    conn = get_conn()
-    df = pd.read_sql_query(
-        """
-        SELECT * FROM reminders
-        ORDER BY reminder_date ASC, reminder_time ASC
-        """,
-        conn,
-    )
-    conn.close()
-    return df
+    with closing(get_conn()) as conn:
+        return pd.read_sql_query(
+            """
+            SELECT * FROM reminders
+            ORDER BY reminder_date ASC, reminder_time ASC
+            """,
+            conn,
+        )
+
 
 def mark_done(reminder_id):
-    conn = get_conn()
-    conn.execute(
-        "UPDATE reminders SET done = 1 WHERE id = ?",
-        (reminder_id,),
-    )
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            "UPDATE reminders SET done = 1 WHERE id = ?",
+            (reminder_id,),
+        )
+
 
 init_db()
 
