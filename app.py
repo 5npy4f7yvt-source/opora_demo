@@ -14,6 +14,8 @@ from patterns import (confirmed_patterns_payload, create_patterns_table,
 from relapse import (create_post_use_tables, load_periods, migrate_legacy_start,
                      pending_next_day_episode, record_use_episode,
                      save_post_use_checkin, set_active_period, sobriety_metrics)
+from nutrition import (MEALS, create_nutrition_tables, load_day, load_history,
+                       load_settings, save_day_state, save_settings, set_meal)
 
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
@@ -170,6 +172,7 @@ def init_db():
         """)
         create_patterns_table(conn)
         create_post_use_tables(conn)
+        create_nutrition_tables(conn)
         conn.execute("""
             INSERT OR IGNORE INTO daily_motivation_settings
             (id, enabled, reminder_time) VALUES (1, 1, '09:00')
@@ -407,6 +410,16 @@ def build_weekly_summary(start, end):
                FROM sos_entries WHERE created_at>=? AND created_at<? ORDER BY created_at""",
             (start_dt.isoformat(), end_dt.isoformat()),
         ).fetchall()
+        nutrition_rows = conn.execute("""SELECT dates.day,
+            SUM(CASE WHEN m.status='eaten' THEN 1 ELSE 0 END) eaten,
+            SUM(CASE WHEN m.status='skipped' THEN 1 ELSE 0 END) skipped,
+            COALESCE(d.energy, AVG(m.energy)) energy
+            FROM (SELECT meal_date day FROM nutrition_meals UNION SELECT day FROM nutrition_days) dates
+            LEFT JOIN nutrition_meals m ON m.meal_date=dates.day
+            LEFT JOIN nutrition_days d ON d.day=dates.day
+            WHERE dates.day BETWEEN ? AND ? GROUP BY dates.day""",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
     sos = [dict(zip(("created_at", "situation_text", "craving_before", "stress_before",
                     "actions_json", "primary_action", "craving_after", "completed_at", "comment"), row))
            for row in sos_rows]
@@ -421,6 +434,15 @@ def build_weekly_summary(start, end):
                 for key in ("mood", "stress", "craving", "sleep")}
     sobriety_start = load_sobriety_start_date()
     reflection = load_weekly_reflection(start)
+    desired_meals = load_settings(DB_FILE)["desired_meals"] or 3
+    nutrition = {
+        "regular_days": sum((row[1] or 0) >= desired_meals for row in nutrition_rows),
+        "skipped_meals": sum(row[2] or 0 for row in nutrition_rows),
+        "average_energy": (sum(row[3] for row in nutrition_rows if row[3] is not None) /
+                           len([row for row in nutrition_rows if row[3] is not None])
+                           if any(row[3] is not None for row in nutrition_rows) else None),
+        "days": nutrition_rows,
+    }
     return {
         "period": {"start": start.isoformat(), "end": end.isoformat()},
         "checkin_count": len(checkins), "averages": averages,
@@ -431,6 +453,7 @@ def build_weekly_summary(start, end):
         "notes": [str(value) for value in checkins.get("note", pd.Series(dtype=str)).dropna()
                   if str(value).strip()],
         "reflection": reflection,
+        "nutrition": nutrition,
     }
 
 
@@ -1302,6 +1325,133 @@ def _metric_change(label, current, previous):
             st.caption(f"Среднее значение было {direction}, чем на предыдущей неделе.")
 
 
+def render_nutrition():
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("🍽️ Питание")
+    st.caption("Добровольный локальный дневник. Можно не заполнять его совсем.")
+    today = date.today()
+    day = load_day(DB_FILE, today)
+    settings = load_settings(DB_FILE)
+
+    today_tab, ideas_tab, history_tab, settings_tab = st.tabs(
+        ["Сегодня", "Быстро поесть", "История питания", "Настройки"]
+    )
+    with today_tab:
+        st.subheader("Сегодня")
+        for meal in MEALS:
+            existing = day["meals"].get(meal, {})
+            eaten = st.checkbox(meal, value=existing.get("status") == "eaten", key=f"meal_{meal}")
+            skipped = st.checkbox("Отметить как пропущенный", value=existing.get("status") == "skipped",
+                                  key=f"meal_skipped_{meal}", disabled=eaten)
+            desired = "eaten" if eaten else "skipped" if skipped else None
+            if desired != existing.get("status"):
+                set_meal(DB_FILE, today, meal, desired)
+                st.rerun()
+            if eaten:
+                with st.expander(f"Самочувствие после: {meal.lower()}"):
+                    with st.form(f"meal_feeling_{meal}"):
+                        choices = ["Не отмечать", "лучше", "без изменений", "хуже"]
+                        current_feeling = existing.get("feeling") or "Не отмечать"
+                        feeling = st.radio("Как ты себя чувствуешь?", choices,
+                                           index=choices.index(current_feeling), horizontal=True)
+                        add_scores = st.checkbox("Отметить энергию и настроение",
+                                                 value=existing.get("energy") is not None)
+                        energy = st.slider("Энергия", 0, 10, existing.get("energy") or 5,
+                                           disabled=not add_scores)
+                        mood = st.slider("Настроение", 0, 10, existing.get("mood") or 5,
+                                         disabled=not add_scores)
+                        if st.form_submit_button("Сохранить самочувствие"):
+                            set_meal(DB_FILE, today, meal, "eaten",
+                                     None if feeling == "Не отмечать" else feeling,
+                                     energy if add_scores else None, mood if add_scores else None)
+                            st.success("Сохранено.")
+
+        st.subheader("💧 Вода сегодня")
+        st.metric("Отметки", day["water"])
+        minus, plus = st.columns(2)
+        if minus.button("− Убрать", disabled=day["water"] == 0, use_container_width=True):
+            save_day_state(DB_FILE, today, day["water"] - 1, day["energy"])
+            st.rerun()
+        if plus.button("+ Добавить", use_container_width=True):
+            save_day_state(DB_FILE, today, day["water"] + 1, day["energy"])
+            st.rerun()
+        if settings["water_goal"]:
+            st.caption(f"Твоя выбранная цель: {settings['water_goal']} отметок. Это не медицинская норма.")
+        else:
+            st.caption("Цель необязательна: отмечай воду так, как удобно тебе.")
+        eaten_count = sum(item.get("status") == "eaten" for item in day["meals"].values())
+        desired_meals = settings["desired_meals"] or 3
+        if eaten_count < desired_meals and datetime.now().hour >= 20:
+            st.info("Сегодня было мало регулярных приёмов пищи. Если хочешь, попробуй начать с одного простого варианта.")
+
+    with ideas_tab:
+        st.subheader("Что можно быстро поесть?")
+        for idea in ["яйца + хлеб + овощи", "йогурт + фрукт", "каша",
+                     "рис/гречка + белковый продукт + овощи", "суп", "творог + фрукт",
+                     "бутерброд + овощи", "простой домашний ужин"]:
+            st.write(f"• {idea}")
+        st.caption("Это универсальные идеи, а не лечебная диета.")
+        st.info("**AI-помощник по питанию — скоро**\n\nВ полной версии Опора сможет помогать составлять простое меню с учётом твоих предпочтений, режима и бюджета.")
+        st.markdown("**Будущие возможности:**")
+        for example in ["Что быстро приготовить?", "Что купить на неделю?",
+                        "Составь простой завтрак.", "Что можно приготовить из продуктов дома?",
+                        "Помоги составить меню на завтра."]:
+            st.write(f"• «{example}»")
+        st.caption("Сейчас этот блок неактивен: данные никуда не отправляются.")
+
+    with history_tab:
+        st.subheader("История питания")
+        history = load_history(DB_FILE)
+        if not history:
+            st.info("Пока нет записей. История появится после первой отметки.")
+        weekdays = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+        for day_value, meals, water, energy in history:
+            parsed = date.fromisoformat(day_value)
+            with st.container(border=True):
+                st.markdown(f"**{weekdays[parsed.weekday()]} · {parsed.strftime('%d.%m')}**")
+                st.write(f"{meals} приёмов пищи · вода: {water} отметок")
+                st.write(f"Энергия: {int(energy)}/10" if energy is not None else "Энергия: не отмечена")
+
+    with settings_tab:
+        st.subheader("Необязательный профиль питания")
+        st.caption("Все поля добровольные. Оставь любое поле пустым.")
+        with st.form("nutrition_settings"):
+            desired = st.selectbox("Сколько приёмов пищи обычно хочется иметь?",
+                [None, 1, 2, 3, 4, 5, 6], index=([None, 1, 2, 3, 4, 5, 6].index(settings["desired_meals"])),
+                format_func=lambda x: "Не указывать" if x is None else str(x))
+            liked = st.text_area("Продукты, которые нравятся", value=settings["liked_foods"])
+            excluded = st.text_area("Продукты, которые не ешь", value=settings["excluded_foods"])
+            preferences = st.text_input("Пищевые предпочтения", value=settings["preferences"])
+            allergies = st.text_input("Аллергии или ограничения", value=settings["allergies"])
+            skill_options = ["", "не умею", "немного", "уверенно"]
+            skill = st.selectbox("Умеешь готовить?", skill_options,
+                                 index=skill_options.index(settings["cooking_skill"] or ""),
+                                 format_func=lambda x: x or "Не указывать")
+            minutes = st.selectbox("Сколько времени готов тратить?", [None, 10, 20, 30, 45, 60],
+                index=[None, 10, 20, 30, 45, 60].index(settings["cooking_minutes"]),
+                format_func=lambda x: "Не указывать" if x is None else f"до {x} минут")
+            budget = st.text_input("Примерный бюджет", value=settings["budget"])
+            kitchen_options = [None, "да", "нет", "частично"]
+            kitchen = st.selectbox("Есть доступ к кухне?", kitchen_options,
+                index=kitchen_options.index(settings["kitchen_access"]),
+                format_func=lambda x: "Не указывать" if x is None else x)
+            goals = ["", "просто наладить регулярное питание", "поддерживать текущий режим",
+                     "улучшить качество питания", "набрать вес", "снизить вес", "не хочу выбирать цель"]
+            goal = st.selectbox("Цель", goals, index=goals.index(settings["goal"] or ""),
+                                format_func=lambda x: x or "Не указана")
+            water_goal = st.selectbox("Личная цель по отметкам воды", [None] + list(range(1, 13)),
+                index=([None] + list(range(1, 13))).index(settings["water_goal"]),
+                format_func=lambda x: "Без цели" if x is None else str(x))
+            if st.form_submit_button("Сохранить настройки", use_container_width=True):
+                save_settings(DB_FILE, {"desired_meals": desired, "liked_foods": liked,
+                    "excluded_foods": excluded, "preferences": preferences, "allergies": allergies,
+                    "cooking_skill": skill, "cooking_minutes": minutes, "budget": budget,
+                    "kitchen_access": kitchen, "goal": goal, "water_goal": water_goal})
+                st.success("Настройки сохранены локально.")
+
+
 def render_weekly():
     if st.button("← Вернуться на главный экран"):
         st.session_state.page = "home"
@@ -1345,6 +1495,21 @@ def render_weekly():
     for index, (label, value) in enumerate(values):
         shown = "Нет данных" if value is None else (f"{value:.1f}/10" if isinstance(value, float) else str(value))
         cols[index % 2].metric(label, shown)
+
+    st.subheader("Питание")
+    nutrition = current["nutrition"]
+    food_cols = st.columns(3)
+    food_cols[0].metric("Дней с регулярными приёмами", nutrition["regular_days"])
+    food_cols[1].metric("Отмечено пропусков", nutrition["skipped_meals"])
+    food_cols[2].metric("Субъективная энергия",
+                        f"{nutrition['average_energy']:.1f}/10" if nutrition["average_energy"] is not None else "Нет данных")
+    irregular_days = {row[0] for row in nutrition["days"] if (row[1] or 0) < (load_settings(DB_FILE)["desired_meals"] or 3)}
+    stressed_days = set()
+    if not current["checkins"].empty:
+        stressed_days = set(current["checkins"].loc[current["checkins"]["stress"] >= 7,
+                          "created_at"].astype(str).str[:10])
+    if len(nutrition["days"]) >= 3 and len(irregular_days & stressed_days) >= 2:
+        st.info("В нескольких днях с нерегулярным питанием также отмечался высокий стресс.")
 
     if previous["checkin_count"]:
         st.subheader("Изменения относительно предыдущей недели")
@@ -1658,6 +1823,10 @@ if st.session_state.page == "weekly":
     render_weekly()
     st.stop()
 
+if st.session_state.page == "nutrition":
+    render_nutrition()
+    st.stop()
+
 if st.session_state.page == "ai":
     render_ai_assistant()
     st.stop()
@@ -1692,6 +1861,10 @@ if st.button("💚 Что мне помогает", use_container_width=True):
 
 if st.button("📅 Моя неделя", use_container_width=True):
     st.session_state.page = "weekly"
+    st.rerun()
+
+if st.button("🍽️ Питание", use_container_width=True):
+    st.session_state.page = "nutrition"
     st.rerun()
 
 with st.expander("Нужен другой вид поддержки?"):
