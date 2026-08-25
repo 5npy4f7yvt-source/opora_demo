@@ -59,6 +59,22 @@ def init_db():
                 craving INTEGER
             )
         """)
+        # Add follow-up fields in place. ALTER TABLE keeps every legacy SOS row.
+        sos_columns = {row[1] for row in conn.execute("PRAGMA table_info(sos_entries)")}
+        sos_migration = {
+            "stress_before": "INTEGER",
+            "actions_json": "TEXT NOT NULL DEFAULT '[]'",
+            "primary_action": "TEXT",
+            "craving_after": "INTEGER",
+            "stress_after": "INTEGER",
+            "improvement": "INTEGER",
+            "comment": "TEXT",
+            "completed_at": "TEXT",
+            "duration_seconds": "INTEGER",
+        }
+        for column, definition in sos_migration.items():
+            if column not in sos_columns:
+                conn.execute(f"ALTER TABLE sos_entries ADD COLUMN {column} {definition}")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS support_contact (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -239,19 +255,79 @@ def mark_done(reminder_id):
         )
 
 
-def save_sos_entry(situation_text, craving):
+def save_sos_entry(situation_text, craving, stress=None):
     with closing(get_conn()) as conn, conn:
         conn.execute(
             """
-            INSERT INTO sos_entries (created_at, situation_text, craving)
-            VALUES (?, ?, ?)
+            INSERT INTO sos_entries (created_at, situation_text, craving, stress_before)
+            VALUES (?, ?, ?, ?)
             """,
             (
                 datetime.now().isoformat(timespec="seconds"),
                 situation_text.strip(),
                 craving,
+                stress,
             ),
         )
+        return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def complete_sos_entry(entry_id, actions, primary_action, craving_after,
+                       stress_after, improvement, comment, completed_at=None):
+    """Complete an SOS episode and calculate its duration from stored timestamps."""
+    completed_at = completed_at or datetime.now()
+    with closing(get_conn()) as conn, conn:
+        row = conn.execute(
+            "SELECT created_at FROM sos_entries WHERE id = ?", (entry_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("SOS episode does not exist")
+        started_at = datetime.fromisoformat(row[0])
+        duration = max(int((completed_at - started_at).total_seconds()), 0)
+        conn.execute(
+            """UPDATE sos_entries SET actions_json=?, primary_action=?, craving_after=?,
+               stress_after=?, improvement=?, comment=?, completed_at=?, duration_seconds=?
+               WHERE id=?""",
+            (json.dumps(actions, ensure_ascii=False), primary_action, craving_after,
+             stress_after, improvement, comment.strip(),
+             completed_at.isoformat(timespec="seconds"), duration, entry_id),
+        )
+
+
+def load_completed_sos_entries():
+    with closing(get_conn()) as conn:
+        rows = conn.execute(
+            """SELECT id, created_at, situation_text, craving, stress_before,
+               actions_json, primary_action, craving_after, stress_after,
+               improvement, comment, duration_seconds
+               FROM sos_entries WHERE completed_at IS NOT NULL
+               ORDER BY created_at DESC"""
+        ).fetchall()
+    columns = ["id", "created_at", "situation_text", "craving_before", "stress_before",
+               "actions_json", "primary_action", "craving_after", "stress_after",
+               "improvement", "comment", "duration_seconds"]
+    return [dict(zip(columns, row)) for row in rows]
+
+
+def delete_sos_entry(entry_id):
+    with closing(get_conn()) as conn, conn:
+        conn.execute("DELETE FROM sos_entries WHERE id = ?", (entry_id,))
+
+
+def action_statistics(entries):
+    """Aggregate only completed, recorded episodes, once per action per episode."""
+    grouped = {}
+    for entry in entries:
+        try:
+            actions = json.loads(entry["actions_json"] or "[]")
+        except (json.JSONDecodeError, TypeError):
+            actions = []
+        for action in dict.fromkeys(actions):
+            item = grouped.setdefault(action, {"count": 0, "before": 0, "after": 0})
+            item["count"] += 1
+            item["before"] += entry["craving_before"]
+            item["after"] += entry["craving_after"]
+    return grouped
 
 
 def load_support_contact():
@@ -727,86 +803,152 @@ def render_sos():
         st.rerun()
 
     st.header("Мне сейчас тяжело")
-    st.write(
-        "Сейчас важно не оставаться с этим в одиночку. "
-        "Давай сосредоточимся на ближайших 10 минутах."
-    )
+    st.write("Сейчас важно не оставаться с этим в одиночку. Давай сосредоточимся на ближайших 10 минутах.")
 
     st.subheader("Мой план трезвости")
     has_plan = load_sobriety_plan() is not None
-    if not has_plan:
-        st.info("Создайте свой план заранее, чтобы он был под рукой в сложный момент")
-    button_label = "Открыть мой план трезвости" if has_plan else "Создать мой план трезвости"
-    if st.button(button_label, key="sos_plan_button", use_container_width=True):
+    if st.button("Открыть мой план трезвости" if has_plan else "Создать мой план трезвости",
+                 key="sos_plan_button", use_container_width=True):
         st.session_state.page = "plan"
         st.rerun()
 
     st.subheader("Что сделать прямо сейчас")
-    actions = [
-        "Перейти в безопасное место",
-        "Убрать доступ к веществам",
-        "Выпить воды",
-        "Сделать 10 медленных вдохов и выдохов",
-        "Написать или позвонить человеку поддержки",
+    for index, action in enumerate([
+        "Перейти в безопасное место", "Убрать доступ к веществам", "Выпить воды",
+        "Сделать 10 медленных вдохов и выдохов", "Написать или позвонить человеку поддержки",
         "Отложить любое импульсивное решение на 10 минут",
-    ]
-    for index, action in enumerate(actions):
+    ]):
         st.checkbox(action, key=f"sos_action_{index}")
 
-    st.subheader("Позвонить человеку поддержки")
     support_contact = load_sos_plan_contact() or load_support_contact()
+    st.subheader("Позвонить человеку поддержки")
     if support_contact:
-        support_name, support_details = support_contact
-        st.write(f"**{support_name}:** {support_details}")
-        call_url = phone_link(support_details)
+        st.write(f"**{support_contact[0]}:** {support_contact[1]}")
+        call_url = phone_link(support_contact[1])
         if call_url:
-            st.link_button(
-                "Позвонить человеку поддержки",
-                call_url,
-                use_container_width=True,
-                type="primary",
-            )
-        else:
-            st.info(
-                "Используйте сохранённый способ связи, чтобы написать "
-                "человеку поддержки."
-            )
+            st.link_button("Позвонить человеку поддержки", call_url, use_container_width=True)
     else:
         st.info("Добавьте контакт в профиле восстановления или на вкладке «Помощь».")
 
     st.subheader("Дыхание")
-    st.write("Повторите этот спокойный цикл несколько раз:")
-    breath_columns = st.columns(3)
-    breath_columns[0].metric("Вдох", "4 секунды")
-    breath_columns[1].metric("Задержка", "2 секунды")
-    breath_columns[2].metric("Выдох", "6 секунд")
+    columns = st.columns(3)
+    for column, label, value in zip(columns, ["Вдох", "Задержка", "Выдох"], ["4 секунды", "2 секунды", "6 секунд"]):
+        column.metric(label, value)
 
-    craving = st.slider(
-        "Насколько сильно сейчас хочется употребить?",
-        min_value=0,
-        max_value=10,
-        value=0,
-    )
-    if craving >= 8:
-        st.error(
-            "Тяга сейчас очень сильная. Свяжитесь с человеком поддержки и "
-            "обратитесь к специалисту. При непосредственной угрозе жизни или "
-            "передозировке вызовите экстренную службу."
-        )
+    active_id = st.session_state.get("active_sos_id")
+    if not active_id:
+        with st.form("sos_start_form"):
+            craving = st.slider("Насколько сильно сейчас хочется употребить?", 0, 10, 0)
+            stress = st.slider("Насколько сейчас высокий стресс?", 0, 10, 5)
+            situation = st.text_area("Что произошло?", placeholder="Можно коротко описать ситуацию...")
+            if craving >= 8:
+                st.error("Тяга сейчас очень сильная. Свяжись с человеком поддержки, "
+                         "консультантом или специалистом. При непосредственной угрозе жизни или "
+                         "передозировке обратись в экстренную службу.")
+            if st.form_submit_button("Начать SOS-эпизод", type="primary", use_container_width=True):
+                st.session_state.active_sos_id = save_sos_entry(situation, craving, stress)
+                st.success("Начало эпизода сохранено. Вернитесь сюда, когда будете готовы проверить состояние.")
+                st.rerun()
+    elif not st.session_state.get("sos_followup"):
+        st.info("Эпизод начат. Когда будете готовы, отметьте состояние ещё раз.")
+        c1, c2 = st.columns(2)
+        if c1.button("Мне стало спокойнее", type="primary", use_container_width=True):
+            st.session_state.sos_followup = True
+            st.rerun()
+        if c2.button("Проверить состояние ещё раз", use_container_width=True):
+            st.session_state.sos_followup = True
+            st.rerun()
+    else:
+        render_sos_followup(active_id)
 
-    with st.form("sos_form"):
-        situation_text = st.text_area(
-            "Что произошло?",
-            placeholder="Можно коротко описать ситуацию...",
-        )
-        if st.form_submit_button("Сохранить SOS-запись", use_container_width=True):
-            save_sos_entry(situation_text, craving)
-            st.success("SOS-запись сохранена. Вы уже сделали важный шаг.")
+    st.caption("Раздел не заменяет медицинскую или экстренную помощь и не даёт медицинских назначений.")
 
-    st.caption(
-        "Раздел не заменяет медицинскую или экстренную помощь. "
-        "Не меняйте назначенные лекарства без консультации со специалистом."
-    )
+
+SOS_ACTIONS = [
+    "Позвонил близкому", "Написал близкому", "Поговорил с консультантом",
+    "Вышел на прогулку", "Сменил место", "Поел", "Выпил воды", "Поспал",
+    "Принял душ", "Сделал дыхательное упражнение", "Занялся спортом",
+    "Посетил группу поддержки", "Обратился к специалисту", "Просто подождал",
+    "Открыл мой план трезвости", "Другое",
+]
+
+
+def render_sos_followup(entry_id):
+    st.subheader("Повторный check-in")
+    after_craving = st.slider("Насколько сильно сейчас хочется употребить?", 0, 10, 0,
+                              key="sos_after_craving")
+    after_stress = st.slider("Насколько сейчас высокий стресс?", 0, 10, 5,
+                             key="sos_after_stress")
+    selected = st.multiselect("Что ты сделал за это время?", SOS_ACTIONS,
+                              key="sos_actions")
+    custom = st.text_input("Свой вариант", disabled="Другое" not in selected,
+                           placeholder="Напиши, что ещё ты сделал")
+    action_choices = [action for action in selected if action != "Другое"]
+    if custom.strip():
+        action_choices.append(custom.strip())
+    primary = st.selectbox("Что из этого помогло больше всего?",
+                           ["— Выбери одно действие —"] + action_choices)
+    improvement = st.slider("Насколько тебе стало легче?", 0, 10, 0)
+    comment = st.text_area("Что именно помогло или не помогло? (необязательно)")
+
+    if after_craving >= 8:
+        st.error("Тяга остаётся очень сильной. Свяжись с человеком поддержки, консультантом или специалистом. "
+                 "При непосредственной угрозе жизни, передозировке или опасном состоянии обратись в экстренную службу.")
+    else:
+        st.success("Похоже, сейчас стало немного легче. Сохраним, что помогло, чтобы в будущем Опора могла учитывать это.")
+
+    if st.button("Сохранить завершённый эпизод", type="primary", use_container_width=True):
+        if not action_choices:
+            st.error("Выбери хотя бы одно действие или напиши свой вариант.")
+        elif primary.startswith("—"):
+            st.error("Выбери одно основное действие.")
+        else:
+            complete_sos_entry(entry_id, action_choices, primary, after_craving,
+                               after_stress, improvement, comment)
+            st.session_state.pop("active_sos_id", None)
+            st.session_state.pop("sos_followup", None)
+            st.success("Эпизод сохранён в истории сложных моментов.")
+            st.session_state.page = "helps"
+            st.rerun()
+
+
+def render_helps():
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("💚 Что мне помогает")
+    entries = load_completed_sos_entries()
+    stats = action_statistics(entries)
+    if not stats:
+        st.info("Пока нет завершённых эпизодов. Здесь появится статистика только по твоим записям.")
+    for action, values in sorted(stats.items(), key=lambda item: (-item[1]["count"], item[0])):
+        st.markdown(f"### {action}")
+        st.write(f"Использовано: {values['count']} раз")
+        if values["count"] < 2:
+            st.caption("Пока недостаточно данных")
+        else:
+            before = values["before"] / values["count"]
+            after = values["after"] / values["count"]
+            st.write(f"Среднее изменение тяги: {before:.1f} → {after:.1f}")
+
+    st.divider()
+    st.header("Моя история сложных моментов")
+    if not entries:
+        st.caption("Пока нет завершённых эпизодов.")
+    for entry in entries:
+        actions = json.loads(entry["actions_json"] or "[]")
+        when = datetime.fromisoformat(entry["created_at"]).strftime("%d.%m.%Y %H:%M")
+        with st.expander(f"{when} · тяга {entry['craving_before']} → {entry['craving_after']}"):
+            st.write(f"**Стресс:** {entry['stress_before']} → {entry['stress_after']}")
+            st.write(f"**Что было сделано:** {', '.join(actions)}")
+            st.write(f"**Помогло больше всего:** {entry['primary_action']}")
+            if entry["duration_seconds"] is not None:
+                st.caption(f"Длительность: {entry['duration_seconds'] // 60} мин")
+            confirm = st.checkbox("Подтверждаю удаление этой записи",
+                                  key=f"delete_confirm_{entry['id']}")
+            if st.button("Удалить запись", key=f"delete_{entry['id']}", disabled=not confirm):
+                delete_sos_entry(entry["id"])
+                st.rerun()
 
 
 init_db()
@@ -853,6 +995,10 @@ if st.session_state.page == "profile":
     render_profile()
     st.stop()
 
+if st.session_state.page == "helps":
+    render_helps()
+    st.stop()
+
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
     st.session_state.page = "sos"
     st.rerun()
@@ -863,6 +1009,10 @@ if st.button("🛡️ Мой план трезвости", use_container_width=T
 
 if st.button("🌱 Профиль восстановления", use_container_width=True):
     st.session_state.page = "profile"
+    st.rerun()
+
+if st.button("💚 Что мне помогает", use_container_width=True):
+    st.session_state.page = "helps"
     st.rerun()
 
 st.markdown("### Почему сегодня стоит продолжать")
