@@ -11,6 +11,9 @@ import streamlit as st
 
 from patterns import (confirmed_patterns_payload, create_patterns_table,
                       load_patterns, recalculate_patterns, set_pattern_status)
+from relapse import (create_post_use_tables, load_periods, migrate_legacy_start,
+                     pending_next_day_episode, record_use_episode,
+                     save_post_use_checkin, set_active_period, sobriety_metrics)
 
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
@@ -166,6 +169,7 @@ def init_db():
             )
         """)
         create_patterns_table(conn)
+        create_post_use_tables(conn)
         conn.execute("""
             INSERT OR IGNORE INTO daily_motivation_settings
             (id, enabled, reminder_time) VALUES (1, 1, '09:00')
@@ -178,26 +182,23 @@ def init_db():
                 "INSERT INTO sobriety_reasons (reason, created_at) VALUES (?, ?)",
                 (legacy[0].strip(), datetime.now().isoformat(timespec="seconds")),
             )
+        migrate_legacy_start(conn)
 
 
 def load_sobriety_start_date():
     with closing(get_conn()) as conn:
-        row = conn.execute(
-            "SELECT start_date FROM sobriety_profile WHERE id = 1"
+        has_periods = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sobriety_periods'"
         ).fetchone()
+        row = (conn.execute("SELECT start_date FROM sobriety_periods WHERE is_active=1").fetchone()
+               if has_periods else
+               conn.execute("SELECT start_date FROM sobriety_profile WHERE id = 1").fetchone())
     return date.fromisoformat(row[0]) if row else None
 
 
 def save_sobriety_start_date(start_date):
     with closing(get_conn()) as conn, conn:
-        conn.execute(
-            """
-            INSERT INTO sobriety_profile (id, start_date)
-            VALUES (1, ?)
-            ON CONFLICT(id) DO UPDATE SET start_date = excluded.start_date
-            """,
-            (start_date.isoformat(),),
-        )
+        set_active_period(conn, start_date)
 
 
 def sobriety_days(start_date, today=None):
@@ -790,6 +791,10 @@ def render_profile():
     if st.button("📅 История моих недель", use_container_width=True):
         st.session_state.page = "weekly"
         st.rerun()
+    if st.button("Я употребил", key="profile_post_use", use_container_width=True):
+        st.session_state.page = "post_use"
+        st.session_state.post_use_step = "safety"
+        st.rerun()
 
     plan = load_sobriety_plan() or {"triggers": [], "warning_signs": [], "helpful_actions": [],
                                     "contacts": [], "avoid": "", "craving_steps": [], "reasons": ""}
@@ -1133,6 +1138,10 @@ def render_sos():
 
     st.header("Мне сейчас тяжело")
     st.write("Сейчас важно не оставаться с этим в одиночку. Давай сосредоточимся на ближайших 10 минутах.")
+    if st.button("Я употребил", key="sos_post_use", use_container_width=True):
+        st.session_state.page = "post_use"
+        st.session_state.post_use_step = "safety"
+        st.rerun()
 
     st.subheader("Мой план трезвости")
     has_plan = load_sobriety_plan() is not None
@@ -1441,6 +1450,162 @@ def render_weekly():
     st.caption("Отчёт основан только на сохранённых данных. Он не ставит диагнозов и не прогнозирует срыв.")
 
 
+def render_emergency_block():
+    """Reuse the application's emergency guidance without treatment advice."""
+    st.error("Нужна срочная помощь. Вызови местную экстренную службу прямо сейчас.")
+    st.write(
+        "Позови человека рядом и, если это безопасно, не оставайся один. "
+        "Сообщи экстренной службе, что произошло. Опора не ставит диагнозов."
+    )
+    st.markdown("**Единый экстренный номер во многих странах Европы и в России: 112.**")
+    st.link_button("Позвонить 112", "tel:112", use_container_width=True)
+    if st.button("Поговорить с человеком", key="post_use_emergency_human_primary",
+                 use_container_width=True):
+        st.session_state.page = "human_help"
+        st.rerun()
+
+
+def render_live_help(key):
+    st.divider()
+    st.caption("Поддержка доступна на любом этапе.")
+    columns = st.columns(3)
+    if columns[0].button("Поговорить с человеком", key=f"{key}_human", use_container_width=True):
+        st.session_state.page = "human_help"
+        st.rerun()
+    if columns[1].button("Контакты помощи", key=f"{key}_help", use_container_width=True):
+        st.session_state.page = "home"
+        st.session_state.open_help_hint = True
+        st.rerun()
+    if columns[2].button("SOS", key=f"{key}_sos", use_container_width=True):
+        st.session_state.page = "sos"
+        st.rerun()
+    st.caption("При угрозе жизни вызови местную экстренную службу.")
+
+
+def optional_scale(label, key):
+    value = st.select_slider(label, options=["Не указывать", *range(11)], key=key)
+    return None if value == "Не указывать" else int(value)
+
+
+def render_post_use():
+    if st.button("← Вернуться", key="post_use_back"):
+        st.session_state.page = "home"
+        st.session_state.post_use_step = "safety"
+        st.rerun()
+    st.header("Я употребил")
+    step = st.session_state.get("post_use_step", "safety")
+
+    if step == "safety":
+        st.subheader("Сначала убедимся, что ты в безопасности.")
+        with st.form("post_use_safety"):
+            conscious = st.radio("Ты сейчас в сознании и можешь нормально отвечать?",
+                                 ["Да", "Нет"], horizontal=True)
+            severe = st.checkbox("Есть сильное ухудшение самочувствия")
+            breathing = st.checkbox("Есть выраженные проблемы с дыханием")
+            seizure = st.checkbox("Были судороги или потеря сознания")
+            alone = st.radio("Ты сейчас один?", ["Нет", "Да"], horizontal=True)
+            threat = st.checkbox("Есть непосредственная угроза жизни")
+            submitted = st.form_submit_button("Продолжить", type="primary", use_container_width=True)
+        if submitted:
+            st.session_state.post_use_alone = alone == "Да"
+            st.session_state.post_use_step = (
+                "emergency" if conscious == "Нет" or severe or breathing or seizure or threat else "details"
+            )
+            st.rerun()
+    elif step == "emergency":
+        render_emergency_block()
+        if st.button("Вернуться к проверке безопасности", use_container_width=True):
+            st.session_state.post_use_step = "safety"
+            st.rerun()
+    elif step == "details":
+        st.info(
+            "Хорошо, что ты открыл Опору. Один эпизод не стирает всю работу, которую ты уже "
+            "проделал. Давай разберёмся, что произошло и что можно сделать дальше."
+        )
+        triggers = ["конфликт", "одиночество", "стресс", "сильная тяга",
+                    "встреча с определёнными людьми", "вечеринка", "алкоголь", "скука",
+                    "усталость", "плохой сон", "деньги", "доступность вещества", "другое"]
+        supports = ["позвонил близкому", "написал близкому", "использовал SOS",
+                    "открыл план трезвости", "связался со специалистом",
+                    "ничего не пробовал", "другое"]
+        actions = ["перейти в безопасное место", "связаться с человеком поддержки",
+                   "поговорить с консультантом", "обратиться за медицинской помощью",
+                   "открыть мой план трезвости",
+                   "просто зафиксировать произошедшее и вернуться позже"]
+        with st.form("post_use_details"):
+            st.subheader("Что произошло")
+            when_date = st.date_input("Дата", value=date.today(), max_value=date.today())
+            when_time = st.time_input("Примерное время", value=datetime.now().time())
+            selected_triggers = st.multiselect("Что происходило перед этим?", triggers)
+            own_trigger = st.text_input("Свой вариант")
+            circumstances = st.text_area("Что происходило?", help="Можно оставить пустым.")
+            st.subheader("Состояние до употребления")
+            st.caption("Все поля необязательные.")
+            craving = optional_scale("Тяга до эпизода: 0–10", "post_craving")
+            stress = optional_scale("Стресс: 0–10", "post_stress")
+            mood = optional_scale("Настроение: 0–10", "post_mood")
+            sleep = st.number_input("Сколько примерно спал предыдущей ночью",
+                                    min_value=0.0, max_value=24.0, value=None, step=0.5)
+            st.subheader("Перед употреблением ты пробовал обратиться за помощью?")
+            support = st.multiselect("Можно выбрать несколько вариантов", supports)
+            own_support = st.text_input("Другой вариант поддержки")
+            comment = st.text_area("Комментарий")
+            st.subheader("Что может помочь прямо сейчас?")
+            next_actions = st.multiselect("Выбери подходящее", actions)
+            reason = st.text_input("Причина завершения периода, если хочешь указать")
+            new_series = st.checkbox("Начать новую текущую серию", value=True)
+            new_date = st.date_input("Дата начала новой серии", value=when_date,
+                                     min_value=when_date, max_value=date.today(),
+                                     disabled=not new_series)
+            save = st.form_submit_button("Сохранить", type="primary", use_container_width=True)
+        if save:
+            all_triggers = selected_triggers + ([own_trigger.strip()] if own_trigger.strip() else [])
+            all_support = support + ([own_support.strip()] if own_support.strip() else [])
+            with closing(get_conn()) as conn, conn:
+                episode_id = record_use_episode(conn, {
+                    "occurred_at": datetime.combine(when_date, when_time), "triggers": all_triggers,
+                    "circumstances": circumstances, "craving_before": craving,
+                    "stress_before": stress, "mood_before": mood, "sleep_hours": sleep,
+                    "support_attempts": all_support, "comment": comment,
+                    "next_actions": next_actions, "end_reason": reason,
+                }, new_series, new_date if new_series else None)
+            st.session_state.post_use_episode_id = episode_id
+            st.session_state.post_use_step = "complete"
+            st.rerun()
+    else:
+        st.success("Запись сохранена. Предыдущая история и все завершённые периоды сохранены.")
+        st.subheader("Что может помочь прямо сейчас?")
+        if st.button("Открыть мой план трезвости", use_container_width=True):
+            st.session_state.page = "plan"
+            st.rerun()
+        if st.button("Хочу обновить свой план трезвости", type="primary", use_container_width=True):
+            st.session_state.page = "plan"
+            st.rerun()
+        st.caption(
+            "В плане можно добавить триггер или предупреждающее состояние, изменить действие "
+            "на следующий раз и выбрать человека поддержки. Ничего не меняется без твоего подтверждения."
+        )
+    render_live_help(f"post_use_{step}")
+
+
+def render_next_day_checkin(episode_id):
+    st.info("Как ты сегодня после вчерашнего?")
+    with st.form("next_day_post_use"):
+        wellbeing = optional_scale("Самочувствие: 0–10", "follow_wellbeing")
+        mood = optional_scale("Настроение: 0–10", "follow_mood")
+        stress = optional_scale("Стресс: 0–10", "follow_stress")
+        craving = optional_scale("Тяга: 0–10", "follow_craving")
+        needs_help = st.radio("Нужна ли помощь?", ["Не указывать", "Да", "Нет"], horizontal=True)
+        if st.form_submit_button("Сохранить check-in", use_container_width=True):
+            with closing(get_conn()) as conn, conn:
+                save_post_use_checkin(conn, episode_id, {
+                    "wellbeing": wellbeing, "mood": mood, "stress": stress,
+                    "craving": craving, "needs_help": needs_help,
+                })
+            st.success("Check-in сохранён. Опора не делает медицинских заключений по этим ответам.")
+            st.rerun()
+
+
 init_db()
 
 st.markdown(
@@ -1501,6 +1666,10 @@ if st.session_state.page == "human_help":
     render_human_help()
     st.stop()
 
+if st.session_state.page == "post_use":
+    render_post_use()
+    st.stop()
+
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
     st.session_state.page = "sos"
     st.rerun()
@@ -1525,6 +1694,17 @@ if st.button("📅 Моя неделя", use_container_width=True):
     st.session_state.page = "weekly"
     st.rerun()
 
+with st.expander("Нужен другой вид поддержки?"):
+    if st.button("Я употребил", key="home_post_use", use_container_width=True):
+        st.session_state.page = "post_use"
+        st.session_state.post_use_step = "safety"
+        st.rerun()
+
+with closing(get_conn()) as conn:
+    followup_episode = pending_next_day_episode(conn)
+if followup_episode:
+    render_next_day_checkin(followup_episode)
+
 st.markdown("### Почему сегодня стоит продолжать")
 personal_reasons = load_sobriety_reasons()
 today_reason = daily_reason(personal_reasons)
@@ -1547,7 +1727,9 @@ if motivation_enabled:
 
 sobriety_start_date = load_sobriety_start_date()
 if sobriety_start_date:
-    days = sobriety_days(sobriety_start_date)
+    with closing(get_conn()) as conn:
+        progress = sobriety_metrics(conn)
+    days = progress["current_days"]
     st.markdown(
         f"""
         <div class="sobriety-card">
@@ -1559,6 +1741,26 @@ if sobriety_start_date:
         """,
         unsafe_allow_html=True,
     )
+    metric_columns = st.columns(3)
+    metric_columns[0].metric("Текущая серия", sobriety_day_label(days))
+    metric_columns[1].metric("За последние 30 дней", f"{progress['last_30_days']} дней без употребления")
+    metric_columns[2].metric("Предыдущая серия", (
+        sobriety_day_label(progress["previous_days"]) if progress["previous_days"] is not None
+        else "Пока нет"
+    ))
+    with st.expander("История периодов трезвости"):
+        with closing(get_conn()) as conn:
+            history = load_periods(conn)
+        history_df = pd.DataFrame(history)
+        if history_df.empty:
+            st.caption("История пока не заполнена.")
+        else:
+            history_df = history_df.rename(columns={"start_date": "Начало", "end_date": "Завершение",
+                "duration_days": "Длительность, дней", "is_active": "Текущая серия",
+                "end_reason": "Причина завершения"})
+            st.dataframe(history_df[["Начало", "Завершение", "Длительность, дней",
+                                    "Текущая серия", "Причина завершения"]],
+                         use_container_width=True, hide_index=True)
     with st.expander("Изменить дату начала трезвости"):
         with st.form("edit_sobriety_date_form"):
             updated_start_date = st.date_input(
@@ -1678,6 +1880,10 @@ with tab_tips:
 
 with tab_help:
     st.subheader("Контакты помощи")
+    if st.button("Я употребил", key="help_post_use", use_container_width=True):
+        st.session_state.page = "post_use"
+        st.session_state.post_use_step = "safety"
+        st.rerun()
     st.write(
         "В рабочей версии этот раздел можно автоматически адаптировать под страну и город пользователя."
     )

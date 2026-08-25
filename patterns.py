@@ -58,6 +58,25 @@ def detect_patterns(conn, now=None):
             continue
         records.append({"dt": dt, "stress": stress, "craving": craving,
                         "sleep": sleep, "trigger": trigger})
+    # Post-use notes are another observation source, never a causal conclusion.
+    has_episodes = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='use_episodes'"
+    ).fetchone()
+    if has_episodes:
+        episodes = conn.execute(
+            "SELECT occurred_at, stress_before, craving_before, sleep_hours, triggers_json "
+            "FROM use_episodes WHERE occurred_at >= ?", (since,)
+        ).fetchall()
+        for created, stress, craving, sleep, triggers_json in episodes:
+            if stress is None or craving is None or sleep is None:
+                continue
+            try:
+                dt = datetime.fromisoformat(created)
+                trigger = ", ".join(json.loads(triggers_json or "[]"))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            records.append({"dt": dt, "stress": stress, "craving": craving,
+                            "sleep": sleep, "trigger": trigger})
     found = []
     high = [r for r in records if r["craving"] >= HIGH]
 
