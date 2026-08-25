@@ -78,9 +78,16 @@ def init_db():
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sobriety_plan_contacts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-                contact TEXT NOT NULL, comment TEXT NOT NULL DEFAULT ''
+                contact TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '',
+                suggest_in_sos INTEGER NOT NULL DEFAULT 0
             )
         """)
+        contact_columns = {row[1] for row in conn.execute("PRAGMA table_info(sobriety_plan_contacts)")}
+        if "suggest_in_sos" not in contact_columns:
+            conn.execute(
+                "ALTER TABLE sobriety_plan_contacts "
+                "ADD COLUMN suggest_in_sos INTEGER NOT NULL DEFAULT 0"
+            )
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sobriety_reasons (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,6 +100,30 @@ def init_db():
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 enabled INTEGER NOT NULL DEFAULT 1,
                 reminder_time TEXT NOT NULL DEFAULT '09:00'
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS recovery_profile_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                value TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS recovery_profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                bedtime TEXT NOT NULL DEFAULT '', wake_time TEXT NOT NULL DEFAULT '',
+                sleep_hours TEXT NOT NULL DEFAULT '', meals_count TEXT NOT NULL DEFAULT '',
+                physical_activity TEXT NOT NULL DEFAULT '', stressful_days TEXT NOT NULL DEFAULT '',
+                substances TEXT NOT NULL DEFAULT '', last_use TEXT NOT NULL DEFAULT '',
+                prior_sobriety TEXT NOT NULL DEFAULT '', prior_treatment TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS recovery_support_preferences (
+                preference TEXT PRIMARY KEY
             )
         """)
         conn.execute("""
@@ -230,6 +261,15 @@ def load_support_contact():
         ).fetchone()
 
 
+def load_sos_plan_contact():
+    """Return the first plan contact the user explicitly allowed for SOS prompts."""
+    with closing(get_conn()) as conn:
+        return conn.execute(
+            "SELECT name, contact FROM sobriety_plan_contacts "
+            "WHERE suggest_in_sos = 1 ORDER BY id LIMIT 1"
+        ).fetchone()
+
+
 def save_support_contact(name, contact):
     with closing(get_conn()) as conn, conn:
         conn.execute(
@@ -254,7 +294,10 @@ def load_sobriety_plan():
     with closing(get_conn()) as conn:
         row = conn.execute("""SELECT reasons, triggers, warning_signs, helpful_actions,
             avoid, craving_steps, updated_at FROM sobriety_plan WHERE id = 1""").fetchone()
-        contacts = conn.execute("SELECT name, contact, comment FROM sobriety_plan_contacts ORDER BY id").fetchall()
+        contacts = conn.execute(
+            "SELECT name, contact, comment, suggest_in_sos "
+            "FROM sobriety_plan_contacts ORDER BY id"
+        ).fetchall()
     if not row:
         return None
     return {"reasons": row[0], "triggers": json.loads(row[1]),
@@ -278,7 +321,11 @@ def save_sobriety_plan(plan, contacts):
              json.dumps(plan["craving_steps"], ensure_ascii=False),
              datetime.now().isoformat(timespec="seconds")))
         conn.execute("DELETE FROM sobriety_plan_contacts")
-        conn.executemany("INSERT INTO sobriety_plan_contacts (name, contact, comment) VALUES (?, ?, ?)", contacts)
+        conn.executemany(
+            "INSERT INTO sobriety_plan_contacts "
+            "(name, contact, comment, suggest_in_sos) VALUES (?, ?, ?, ?)",
+            [tuple(row) if len(row) == 4 else (*row, 0) for row in contacts],
+        )
 
 
 def load_sobriety_reasons():
@@ -343,6 +390,255 @@ def clean_editor_values(editor_data, column):
             if pd.notna(value) and str(value).strip()]
 
 
+PROFILE_CATEGORIES = ("goals", "unhelpful")
+SUPPORT_OPTIONS = [
+    "Коротко и по делу", "Более подробно", "Сначала выслушать",
+    "Предложить конкретное действие", "Напомнить о моих целях",
+    "Напомнить, что мне помогало раньше", "Предложить связаться с близким",
+    "Предложить обратиться к специалисту", "Не использовать мотивационные фразы",
+]
+
+
+def load_profile_items(category):
+    with closing(get_conn()) as conn:
+        return conn.execute(
+            "SELECT id, value FROM recovery_profile_items WHERE category = ? ORDER BY id",
+            (category,),
+        ).fetchall()
+
+
+def save_profile_items(category, editor_data, column):
+    """Replace one independent profile list without touching other sections."""
+    if category not in PROFILE_CATEGORIES:
+        raise ValueError("Unknown recovery profile category")
+    values = list(dict.fromkeys(clean_editor_values(editor_data, column)))
+    now = datetime.now().isoformat(timespec="seconds")
+    with closing(get_conn()) as conn, conn:
+        conn.execute("DELETE FROM recovery_profile_items WHERE category = ?", (category,))
+        conn.executemany(
+            "INSERT INTO recovery_profile_items (category, value, created_at) VALUES (?, ?, ?)",
+            [(category, value, now) for value in values],
+        )
+
+
+def load_recovery_profile():
+    columns = ("bedtime", "wake_time", "sleep_hours", "meals_count", "physical_activity",
+               "stressful_days", "substances", "last_use", "prior_sobriety", "prior_treatment")
+    with closing(get_conn()) as conn:
+        row = conn.execute(f"SELECT {', '.join(columns)} FROM recovery_profile WHERE id = 1").fetchone()
+    return dict(zip(columns, row or [""] * len(columns)))
+
+
+def save_recovery_profile(values):
+    columns = list(values)
+    placeholders = ", ".join("?" for _ in columns)
+    updates = ", ".join(f"{column}=excluded.{column}" for column in columns)
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            f"INSERT INTO recovery_profile (id, {', '.join(columns)}, updated_at) "
+            f"VALUES (1, {placeholders}, ?) ON CONFLICT(id) DO UPDATE SET "
+            f"{updates}, updated_at=excluded.updated_at",
+            (*[values[column].strip() for column in columns], datetime.now().isoformat(timespec="seconds")),
+        )
+
+
+def load_support_preferences():
+    with closing(get_conn()) as conn:
+        return [row[0] for row in conn.execute(
+            "SELECT preference FROM recovery_support_preferences ORDER BY rowid"
+        )]
+
+
+def save_support_preferences(preferences):
+    with closing(get_conn()) as conn, conn:
+        conn.execute("DELETE FROM recovery_support_preferences")
+        conn.executemany(
+            "INSERT INTO recovery_support_preferences (preference) VALUES (?)",
+            [(value,) for value in preferences],
+        )
+
+
+def delete_recovery_profile_data():
+    """Delete profile and shared plan fields, but preserve activity history and statistics."""
+    with closing(get_conn()) as conn, conn:
+        conn.execute("DELETE FROM recovery_profile_items")
+        conn.execute("DELETE FROM recovery_profile")
+        conn.execute("DELETE FROM recovery_support_preferences")
+        conn.execute("DELETE FROM sobriety_reasons")
+        conn.execute("DELETE FROM sobriety_plan_contacts")
+        conn.execute("""UPDATE sobriety_plan SET reasons='', triggers='[]', warning_signs='[]',
+                     helpful_actions='[]', avoid='' WHERE id = 1""")
+
+
+def profile_list_editor(title, category, column, caption):
+    with st.expander(f"{title} · редактировать"):
+        st.caption(caption)
+        with st.form(f"profile_{category}_form"):
+            editor = st.data_editor(
+                pd.DataFrame(load_profile_items(category), columns=["ID", column]),
+                column_config={"ID": None}, num_rows="dynamic", hide_index=True,
+                use_container_width=True,
+            )
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                save_profile_items(category, editor, column)
+                st.success("Сохранено.")
+
+
+def render_profile():
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("🌱 Что Опора знает обо мне")
+    st.caption("Профиль восстановления")
+    st.info(
+        "Эта информация помогает Опоре лучше понимать, что важно именно для тебя. "
+        "Заполняй только то, чем тебе комфортно делиться. Позже эти данные смогут "
+        "использоваться для персонализированной поддержки."
+    )
+    st.write("Все вопросы необязательны. Данные хранятся локально и их можно изменить или удалить.")
+
+    plan = load_sobriety_plan() or {"triggers": [], "warning_signs": [], "helpful_actions": [],
+                                    "contacts": [], "avoid": "", "craving_steps": [], "reasons": ""}
+    reasons = [row[1] for row in load_sobriety_reasons()]
+    summary = [
+        ("МОИ ЦЕЛИ", [row[1] for row in load_profile_items("goals")]),
+        ("МОИ ПРИЧИНЫ", reasons), ("МОИ ТРИГГЕРЫ", plan["triggers"]),
+        ("МНЕ ПОМОГАЕТ", plan["helpful_actions"]),
+        ("МНЕ НЕ ПОМОГАЕТ", [row[1] for row in load_profile_items("unhelpful")]),
+        ("МОИ ЛЮДИ ПОДДЕРЖКИ", [row[0] for row in plan["contacts"]]),
+        ("МОИ ПРИЗНАКИ УХУДШЕНИЯ", plan["warning_signs"]),
+    ]
+    with st.expander("Краткое резюме профиля", expanded=True):
+        for heading, values in summary:
+            st.markdown(f"**{heading}**")
+            st.write(" • ".join(values) if values else "Пока не заполнено")
+
+    profile_list_editor("Мои цели", "goals", "Цель",
+        "Например: восстановить отношения с семьёй, вернуться в спорт, наладить здоровье, найти работу.")
+
+    with st.expander("Почему для меня важна трезвость · редактировать"):
+        st.caption("Это тот же список причин, который используется в «Моём плане трезвости».")
+        with st.form("profile_reasons_form"):
+            editor = st.data_editor(pd.DataFrame(load_sobriety_reasons(), columns=["ID", "Причина"]),
+                column_config={"ID": None}, num_rows="dynamic", hide_index=True, use_container_width=True)
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                save_sobriety_reasons(editor)
+                st.success("Причины сохранены.")
+
+    with st.expander("Мои триггеры · редактировать"):
+        st.caption("Общий список с «Моим планом трезвости». Можно добавить собственный вариант.")
+        presets = ["Конфликт", "Одиночество", "Стресс", "Недосып", "Определённые люди",
+                   "Определённые места", "Алкоголь", "Деньги", "Скука", "Вечеринки"]
+        with st.form("profile_triggers_form"):
+            selected = st.multiselect("Частые варианты", presets,
+                default=[x for x in plan["triggers"] if x in presets])
+            custom = st.data_editor(pd.DataFrame({"Свой триггер": [x for x in plan["triggers"] if x not in presets]}),
+                num_rows="dynamic", hide_index=True, use_container_width=True)
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                plan["triggers"] = list(dict.fromkeys(selected + clean_editor_values(custom, "Свой триггер")))
+                save_sobriety_plan(plan, plan["contacts"])
+                st.success("Триггеры сохранены.")
+
+    for title, field, column, examples in [
+        ("Признаки, что мне становится тяжелее", "warning_signs", "Признак", "Например: изолируюсь, плохо сплю, пропускаю еду, растёт раздражительность."),
+        ("Что мне помогает", "helpful_actions", "Действие", "Например: позвонить близкому, прогулка, тренировка, еда, сон, специалист."),
+    ]:
+        with st.expander(f"{title} · редактировать"):
+            st.caption(f"Общий список с «Моим планом трезвости». {examples}")
+            with st.form(f"profile_{field}_form"):
+                editor = st.data_editor(pd.DataFrame({column: plan[field]}), num_rows="dynamic",
+                                        hide_index=True, use_container_width=True)
+                if st.form_submit_button("Сохранить", use_container_width=True):
+                    plan[field] = clean_editor_values(editor, column)
+                    save_sobriety_plan(plan, plan["contacts"])
+                    st.success("Сохранено.")
+
+    profile_list_editor("Что мне обычно не помогает", "unhelpful", "Действие",
+        "Например: дыхательные упражнения, мотивационные цитаты, оставаться одному, долго анализировать ситуацию.")
+
+    with st.expander("Мои люди поддержки · редактировать"):
+        st.caption("Это контакты из плана трезвости. Укажите только удобный способ связи.")
+        with st.form("profile_contacts_form"):
+            contacts = st.data_editor(pd.DataFrame(plan["contacts"], columns=["Имя", "Способ связи / телефон",
+                "Комментарий", "Предлагать в SOS"]), column_config={"Предлагать в SOS": st.column_config.CheckboxColumn(
+                "Предлагать связаться с этим человеком, когда мне тяжело")}, num_rows="dynamic",
+                hide_index=True, use_container_width=True)
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                rows = []
+                for _, row in contacts.iterrows():
+                    name, contact, comment = [("" if pd.isna(v) else str(v).strip()) for v in row.iloc[:3]]
+                    suggest = bool(row.iloc[3]) if not pd.isna(row.iloc[3]) else False
+                    if name or contact or comment:
+                        if not name or not contact:
+                            st.error("Для контакта нужны имя и способ связи.")
+                            break
+                        rows.append((name, contact, comment, int(suggest)))
+                else:
+                    save_sobriety_plan(plan, rows)
+                    st.success("Контакты сохранены.")
+
+    with st.expander("Трудные ситуации · редактировать"):
+        st.caption("Общее поле с местами и ситуациями из «Моего плана трезвости». "
+                   "Можно указать события или время дня — по одному пункту в строке.")
+        with st.form("profile_difficult_situations_form"):
+            situations = st.data_editor(
+                pd.DataFrame({"Ситуация": [x.strip() for x in plan["avoid"].splitlines() if x.strip()]}),
+                num_rows="dynamic", hide_index=True, use_container_width=True,
+            )
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                plan["avoid"] = "\n".join(clean_editor_values(situations, "Ситуация"))
+                save_sobriety_plan(plan, plan["contacts"])
+                st.success("Трудные ситуации сохранены.")
+
+    profile = load_recovery_profile()
+    with st.expander("Мой обычный режим · редактировать"):
+        st.caption("Необязательные ориентиры. Опора не делает медицинских выводов из этих данных.")
+        with st.form("routine_form"):
+            bedtime = st.text_input("Обычное время сна", profile["bedtime"], placeholder="Например, 23:30")
+            wake_time = st.text_input("Обычное время пробуждения", profile["wake_time"], placeholder="Например, 07:30")
+            sleep_hours = st.text_input("Приблизительное количество часов сна", profile["sleep_hours"])
+            meals_count = st.text_input("Количество приёмов пищи", profile["meals_count"])
+            activity = st.text_input("Физическая активность", profile["physical_activity"], placeholder="Например, прогулки по выходным")
+            stressful = st.text_input("Наиболее напряжённые дни", profile["stressful_days"])
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                save_recovery_profile({"bedtime": bedtime, "wake_time": wake_time, "sleep_hours": sleep_hours,
+                    "meals_count": meals_count, "physical_activity": activity, "stressful_days": stressful})
+                st.success("Режим сохранён.")
+
+    with st.expander("О моей истории восстановления · редактировать"):
+        st.caption("Все поля добровольны и не нужны для работы приложения.")
+        with st.form("history_form"):
+            substances = st.text_input("Вещество или вещества", profile["substances"],
+                placeholder="Можно написать «Не хочу указывать»")
+            last_use = st.text_input("Когда примерно последний раз употреблял(а)", profile["last_use"])
+            prior_sobriety = st.text_area("Были ли раньше периоды трезвости", profile["prior_sobriety"])
+            prior_treatment = st.text_area("Было ли раньше лечение или реабилитация", profile["prior_treatment"])
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                save_recovery_profile({"substances": substances, "last_use": last_use,
+                    "prior_sobriety": prior_sobriety, "prior_treatment": prior_treatment})
+                st.success("История сохранена.")
+
+    with st.expander("Как я хочу получать поддержку · редактировать"):
+        st.caption("Эти настройки будут использоваться позже. AI сейчас не подключён.")
+        with st.form("support_preferences_form"):
+            preferences = st.multiselect("Можно выбрать несколько вариантов", SUPPORT_OPTIONS,
+                                         default=load_support_preferences())
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                save_support_preferences(preferences)
+                st.success("Настройки поддержки сохранены.")
+
+    st.divider()
+    with st.expander("Удаление данных профиля"):
+        st.warning("Будут удалены данные профиля и общие с планом причины, триггеры и контакты. "
+                   "Check-in, SOS-записи, счётчик, напоминания и статистика останутся.")
+        confirm = st.checkbox("Я понимаю и хочу удалить данные профиля восстановления")
+        if st.button("Удалить данные профиля восстановления", disabled=not confirm,
+                     use_container_width=True):
+            delete_recovery_profile_data()
+            st.success("Данные профиля восстановления удалены.")
+            st.rerun()
+
+
 def render_sobriety_plan():
     if st.button("← Вернуться на главный экран"):
         st.session_state.page = "home"
@@ -382,7 +678,9 @@ def render_sobriety_plan():
         st.caption("Например: прогулка, звонок другу, еда, сон или группа поддержки.")
         st.subheader("Люди, которым я могу позвонить")
         contacts = st.data_editor(pd.DataFrame(defaults["contacts"],
-            columns=["Имя", "Телефон или связь", "Комментарий"]), num_rows="dynamic",
+            columns=["Имя", "Телефон или связь", "Комментарий", "Предлагать в SOS"]),
+            column_config={"Предлагать в SOS": st.column_config.CheckboxColumn(
+                "Предлагать связаться с этим человеком, когда мне тяжело")}, num_rows="dynamic",
             use_container_width=True, hide_index=True)
         st.caption("Строки можно добавлять и удалять. Например: «можно звонить ночью».")
         avoid = st.text_area("Места и ситуации, которых лучше избегать", value=defaults["avoid"],
@@ -395,12 +693,13 @@ def render_sobriety_plan():
     if submitted:
         contact_rows = []
         for _, row in contacts.iterrows():
-            values = tuple("" if pd.isna(v) else str(v).strip() for v in row.tolist())
+            values = tuple("" if pd.isna(v) else str(v).strip() for v in row.iloc[:3])
+            suggest = bool(row.iloc[3]) if not pd.isna(row.iloc[3]) else False
             if any(values):
                 if not values[0] or not values[1]:
                     st.error("Для каждого контакта заполните имя и способ связи.")
                     return
-                contact_rows.append(values)
+                contact_rows.append((*values, int(suggest)))
         save_sobriety_reasons(reasons)
         save_sobriety_plan({"reasons": "",
             "triggers": list(dict.fromkeys(selected + clean_editor_values(custom, "Триггер"))),
@@ -455,7 +754,7 @@ def render_sos():
         st.checkbox(action, key=f"sos_action_{index}")
 
     st.subheader("Позвонить человеку поддержки")
-    support_contact = load_support_contact()
+    support_contact = load_sos_plan_contact() or load_support_contact()
     if support_contact:
         support_name, support_details = support_contact
         st.write(f"**{support_name}:** {support_details}")
@@ -473,7 +772,7 @@ def render_sos():
                 "человеку поддержки."
             )
     else:
-        st.info("Сначала добавьте контакт вручную на вкладке «Помощь».")
+        st.info("Добавьте контакт в профиле восстановления или на вкладке «Помощь».")
 
     st.subheader("Дыхание")
     st.write("Повторите этот спокойный цикл несколько раз:")
@@ -550,12 +849,20 @@ if st.session_state.page == "plan":
     render_sobriety_plan()
     st.stop()
 
+if st.session_state.page == "profile":
+    render_profile()
+    st.stop()
+
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
     st.session_state.page = "sos"
     st.rerun()
 
 if st.button("🛡️ Мой план трезвости", use_container_width=True):
     st.session_state.page = "plan"
+    st.rerun()
+
+if st.button("🌱 Профиль восстановления", use_container_width=True):
+    st.session_state.page = "profile"
     st.rerun()
 
 st.markdown("### Почему сегодня стоит продолжать")
