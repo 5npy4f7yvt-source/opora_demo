@@ -2,7 +2,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 
 import pandas as pd
@@ -81,6 +81,32 @@ def init_db():
                 contact TEXT NOT NULL, comment TEXT NOT NULL DEFAULT ''
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sobriety_reasons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reason TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS daily_motivation_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER NOT NULL DEFAULT 1,
+                reminder_time TEXT NOT NULL DEFAULT '09:00'
+            )
+        """)
+        conn.execute("""
+            INSERT OR IGNORE INTO daily_motivation_settings
+            (id, enabled, reminder_time) VALUES (1, 1, '09:00')
+        """)
+        # Migrate the former single free-text field once, without deleting it.
+        reason_count = conn.execute("SELECT COUNT(*) FROM sobriety_reasons").fetchone()[0]
+        legacy = conn.execute("SELECT reasons FROM sobriety_plan WHERE id = 1").fetchone()
+        if reason_count == 0 and legacy and legacy[0].strip():
+            conn.execute(
+                "INSERT INTO sobriety_reasons (reason, created_at) VALUES (?, ?)",
+                (legacy[0].strip(), datetime.now().isoformat(timespec="seconds")),
+            )
 
 
 def load_sobriety_start_date():
@@ -255,6 +281,63 @@ def save_sobriety_plan(plan, contacts):
         conn.executemany("INSERT INTO sobriety_plan_contacts (name, contact, comment) VALUES (?, ?, ?)", contacts)
 
 
+def load_sobriety_reasons():
+    """Return personal reasons in stable order for editing and daily selection."""
+    with closing(get_conn()) as conn:
+        return conn.execute(
+            "SELECT id, reason FROM sobriety_reasons ORDER BY id"
+        ).fetchall()
+
+
+def save_sobriety_reasons(editor_data):
+    """Apply additions, edits and deletions from the reasons editor atomically."""
+    rows = []
+    for _, row in editor_data.iterrows():
+        reason = "" if pd.isna(row.get("Причина")) else str(row["Причина"]).strip()
+        if reason:
+            reason_id = row.get("ID")
+            rows.append((None if pd.isna(reason_id) else int(reason_id), reason))
+    with closing(get_conn()) as conn, conn:
+        retained_ids = [reason_id for reason_id, _ in rows if reason_id is not None]
+        if retained_ids:
+            placeholders = ",".join("?" for _ in retained_ids)
+            conn.execute(f"DELETE FROM sobriety_reasons WHERE id NOT IN ({placeholders})", retained_ids)
+        else:
+            conn.execute("DELETE FROM sobriety_reasons")
+        for reason_id, reason in rows:
+            if reason_id is None:
+                conn.execute(
+                    "INSERT INTO sobriety_reasons (reason, created_at) VALUES (?, ?)",
+                    (reason, datetime.now().isoformat(timespec="seconds")),
+                )
+            else:
+                conn.execute("UPDATE sobriety_reasons SET reason = ? WHERE id = ?", (reason, reason_id))
+
+
+def load_daily_motivation_settings():
+    with closing(get_conn()) as conn:
+        enabled, reminder_time = conn.execute(
+            "SELECT enabled, reminder_time FROM daily_motivation_settings WHERE id = 1"
+        ).fetchone()
+    return bool(enabled), reminder_time
+
+
+def save_daily_motivation_settings(enabled, reminder_time):
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            "UPDATE daily_motivation_settings SET enabled = ?, reminder_time = ? WHERE id = 1",
+            (int(enabled), reminder_time.strftime("%H:%M")),
+        )
+
+
+def daily_reason(reasons, day=None):
+    """Choose predictably: the same calendar day always maps to the same row."""
+    if not reasons:
+        return None
+    day = day or date.today()
+    return reasons[day.toordinal() % len(reasons)][1]
+
+
 def clean_editor_values(editor_data, column):
     return [str(value).strip() for value in editor_data[column].tolist()
             if pd.notna(value) and str(value).strip()]
@@ -272,8 +355,15 @@ def render_sobriety_plan():
     defaults = saved or {"reasons": "", "triggers": [], "warning_signs": [],
                          "helpful_actions": [], "contacts": [], "avoid": "", "craving_steps": []}
     with st.form("sobriety_plan_form"):
-        reasons = st.text_area("Почему я хочу оставаться трезвым", value=defaults["reasons"],
-            placeholder="Семья, здоровье, работа, отношения, деньги, личные цели…")
+        st.subheader("Почему я хочу оставаться трезвым")
+        st.caption("Добавляйте, изменяйте и удаляйте отдельные причины — по одной в строке.")
+        saved_reasons = load_sobriety_reasons()
+        reasons = st.data_editor(
+            pd.DataFrame(saved_reasons, columns=["ID", "Причина"]),
+            column_config={"ID": None, "Причина": st.column_config.TextColumn(
+                "Причина", help="Например: здоровье, семья, отношения, работа, учёба, спорт или деньги")},
+            num_rows="dynamic", use_container_width=True, hide_index=True,
+        )
         st.subheader("Мои основные триггеры")
         st.caption("Добавляйте готовые или собственные варианты — по одному в строке.")
         presets = ["Стресс", "Конфликт", "Одиночество", "Алкоголь", "Определённые люди",
@@ -311,12 +401,25 @@ def render_sobriety_plan():
                     st.error("Для каждого контакта заполните имя и способ связи.")
                     return
                 contact_rows.append(values)
-        save_sobriety_plan({"reasons": reasons.strip(),
+        save_sobriety_reasons(reasons)
+        save_sobriety_plan({"reasons": "",
             "triggers": list(dict.fromkeys(selected + clean_editor_values(custom, "Триггер"))),
             "warning_signs": clean_editor_values(signs, "Признак"),
             "helpful_actions": clean_editor_values(helps, "Действие"), "avoid": avoid.strip(),
             "craving_steps": clean_editor_values(steps, "Шаг")}, contact_rows)
         st.success("План трезвости сохранён. Его можно изменить в любое время.")
+
+    st.subheader("Ежедневная мотивация")
+    enabled, saved_time = load_daily_motivation_settings()
+    with st.form("daily_motivation_settings_form"):
+        reminder_enabled = st.toggle("Ежедневное напоминание", value=enabled)
+        reminder_time = st.time_input(
+            "Время напоминания", value=time.fromisoformat(saved_time),
+            help="В Streamlit сообщение показывается только внутри запущенного приложения.",
+        )
+        if st.form_submit_button("Сохранить настройку", use_container_width=True):
+            save_daily_motivation_settings(reminder_enabled, reminder_time)
+            st.success("Настройка ежедневного напоминания сохранена.")
 
 
 def render_sos():
@@ -454,6 +557,26 @@ if st.button("🆘 Мне сейчас тяжело", use_container_width=True, 
 if st.button("🛡️ Мой план трезвости", use_container_width=True):
     st.session_state.page = "plan"
     st.rerun()
+
+st.markdown("### Почему сегодня стоит продолжать")
+personal_reasons = load_sobriety_reasons()
+today_reason = daily_reason(personal_reasons)
+if today_reason:
+    st.success(
+        f"Одна из твоих причин — {today_reason}. "
+        "Сегодня достаточно сосредоточиться только на сегодняшнем дне."
+    )
+else:
+    st.info(
+        "Что для тебя делает трезвость важной? Добавь несколько личных причин — "
+        "мы сможем напоминать о них каждый день."
+    )
+    if st.button("Добавить причины в «Мой план трезвости»", use_container_width=True):
+        st.session_state.page = "plan"
+        st.rerun()
+motivation_enabled, motivation_time = load_daily_motivation_settings()
+if motivation_enabled:
+    st.caption(f"Ежедневное напоминание: {motivation_time}")
 
 sobriety_start_date = load_sobriety_start_date()
 if sobriety_start_date:
