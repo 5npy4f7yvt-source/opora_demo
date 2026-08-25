@@ -20,6 +20,8 @@ from help_catalog import (DEMO_NOTICE, create_help_tables, get_organization,
                           list_organizations, list_saved, load_preferences,
                           record_action, remove_option, save_option,
                           save_preferences, update_note)
+from medical_catalog import (MEDICAL_DEMO_NOTICE, SQLiteMedicalOrganizationSource,
+                             create_medical_catalog, filter_medical_organizations)
 
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
@@ -178,6 +180,7 @@ def init_db():
         create_post_use_tables(conn)
         create_nutrition_tables(conn)
         create_help_tables(conn)
+        create_medical_catalog(conn)
         conn.execute("""
             INSERT OR IGNORE INTO daily_motivation_settings
             (id, enabled, reminder_time) VALUES (1, 1, '09:00')
@@ -1180,6 +1183,10 @@ def render_sos():
 
     st.header("Мне сейчас тяжело")
     st.write("Сейчас важно не оставаться с этим в одиночку. Давай сосредоточимся на ближайших 10 минутах.")
+    if st.button("🏥 Найти медицинскую помощь", key="sos_medical", use_container_width=True):
+        st.session_state.medical_from_sos = True
+        st.session_state.page = "medical_help"
+        st.rerun()
     if st.button("Я употребил", key="sos_post_use", use_container_width=True):
         st.session_state.page = "post_use"
         st.session_state.post_use_step = "safety"
@@ -1769,6 +1776,10 @@ def render_post_use():
             st.rerun()
         if st.button("Посмотреть варианты профессиональной помощи", use_container_width=True):
             go_to_help()
+        if st.button("Найти медицинскую помощь", use_container_width=True):
+            st.session_state.medical_from_sos = False
+            st.session_state.page = "medical_help"
+            st.rerun()
         st.caption(
             "В плане можно добавить триггер или предупреждающее состояние, изменить действие "
             "на следующий раз и выбрать человека поддержки. Ничего не меняется без твоего подтверждения."
@@ -1878,6 +1889,117 @@ def render_help_detail():
         st.rerun()
 
 
+def _medical_emergency_button(key):
+    if st.button("Мне нужна срочная помощь", key=key, type="primary", use_container_width=True):
+        st.session_state.page = "medical_emergency"
+        st.rerun()
+
+
+def render_medical_emergency():
+    if st.button("← Вернуться к медицинской помощи"):
+        st.session_state.page = "medical_help"
+        st.rerun()
+    st.header("Экстренная помощь")
+    render_emergency_block()
+
+
+def render_medical_help():
+    if st.button("← Вернуться в «Найти помощь»"):
+        st.session_state.page = "find_help"
+        st.rerun()
+    st.header("Медицинская помощь")
+    st.write("Если тебе нужна медицинская помощь, здесь можно будет найти подходящее учреждение рядом.")
+    _medical_emergency_button("medical_urgent_top")
+
+    if st.session_state.get("medical_from_sos"):
+        st.info("Сейчас тебе нужна дополнительная помощь?")
+        cols = st.columns(2)
+        if cols[0].button("Позвонить человеку поддержки", use_container_width=True):
+            st.session_state.page = "human_help"; st.rerun()
+        if cols[1].button("Поговорить с консультантом", use_container_width=True):
+            st.session_state.page = "human_help"; st.rerun()
+        if cols[0].button("Найти медицинскую помощь", use_container_width=True):
+            st.session_state.medical_from_sos = False; st.rerun()
+        if cols[1].button("Экстренная помощь", use_container_width=True):
+            st.session_state.page = "medical_emergency"; st.rerun()
+
+    st.subheader("Виды помощи")
+    st.write("Медицинский детокс · наркологическая клиника · стационар · амбулаторная наркологическая помощь · врач-нарколог · психиатрическая / психотерапевтическая помощь · экстренная помощь")
+    st.info("Медицинская оценка / детокс: необходимость конкретных процедур определяет медицинский специалист.")
+
+    st.subheader("Где искать помощь?")
+    location_col, future_col = st.columns(2)
+    city = location_col.text_input("Город", placeholder="Например, Москва")
+    district = location_col.text_input("Район", placeholder="Можно оставить пустым")
+    future_col.button("📍 Использовать моё местоположение", disabled=True, use_container_width=True)
+    future_col.caption("Будет доступно в мобильной версии.")
+    st.caption("В будущей мобильной версии местоположение будет использоваться только по разрешению пользователя для поиска помощи рядом.")
+
+    with st.expander("Фильтры", expanded=True):
+        need = st.selectbox("Что нужно?", ["не знаю", "медицинский детокс", "врач-нарколог", "стационар", "амбулаторная помощь", "психиатр / психотерапевт"])
+        when = st.selectbox("Когда нужна помощь?", ["сейчас", "сегодня", "в ближайшие дни", "просто изучаю варианты"])
+        formats = st.multiselect("Формат", ["круглосуточно", "по записи", "стационар", "амбулаторно"])
+        cost = st.selectbox("Стоимость", ["не важно", "бесплатно", "платно", "неизвестно"])
+
+    if st.button("Не знаю, куда обращаться", use_container_width=True):
+        st.session_state.medical_guide_open = not st.session_state.get("medical_guide_open", False)
+    if st.session_state.get("medical_guide_open"):
+        explanations = {
+            "Медицинский детокс": "Медицинская помощь при интоксикации или синдроме отмены под наблюдением специалистов.",
+            "Стационар": "Помощь с нахождением в медицинском учреждении.",
+            "Амбулаторная помощь": "Консультации и лечение без постоянного проживания в учреждении.",
+            "Нарколог": "Врач, который может оценить состояние и предложить дальнейшую медицинскую тактику.",
+        }
+        st.caption("Эта справка не определяет автоматически, какая услуга тебе нужна.")
+        for title, body in explanations.items():
+            st.markdown(f"### {title}"); st.write(body)
+
+    st.subheader("Карта — будет доступна в полной версии")
+    st.caption("Сейчас показан DEMO-список. Карты и геолокационные API не подключены.")
+    with closing(get_conn()) as conn:
+        items = filter_medical_organizations(SQLiteMedicalOrganizationSource(conn).list(), city, district, need, when, formats, cost)
+    if not items:
+        st.info("По выбранным DEMO-фильтрам вариантов нет. Измени город или параметры поиска.")
+    for item in items:
+        with st.container(border=True):
+            st.subheader(item["name"])
+            st.warning(MEDICAL_DEMO_NOTICE)
+            st.write(f'{item["help_type"]} · {item["city"]}, {item["address"]}')
+            st.write(f'{item["schedule"]} · {item["formats"]} · {item["distance"]}')
+            if st.button("Открыть карточку", key=f'medical_open_{item["id"]}', use_container_width=True):
+                st.session_state.medical_organization_id = item["id"]
+                st.session_state.page = "medical_detail"; st.rerun()
+
+
+def render_medical_detail():
+    if st.button("← К медицинской помощи"):
+        st.session_state.page = "medical_help"; st.rerun()
+    _medical_emergency_button("medical_detail_urgent")
+    with closing(get_conn()) as conn:
+        item = get_organization(conn, st.session_state.get("medical_organization_id"))
+        saved_ids = {row["id"] for row in list_saved(conn)}
+    if not item or not item.get("is_medical_catalog"):
+        st.error("DEMO-учреждение не найдено."); return
+    st.header(item["name"]); st.warning(MEDICAL_DEMO_NOTICE)
+    fields = [("Тип помощи", item["help_type"]), ("Адрес", f'{item["city"]}, {item["address"]}'),
+              ("Режим работы", item["schedule"]), ("Формат", item["formats"]),
+              ("Описание", item["description"]), ("Стоимость", item["cost"]),
+              ("Контакты", f'{item["phone"]} · {item["website"]}')]
+    for label, value in fields:
+        st.markdown(f"**{label}**"); st.write(value)
+    st.caption("Все контакты тестовые; внешние действия в DEMO не выполняются.")
+    cols = st.columns(2)
+    for index, label in enumerate(["Позвонить", "Построить маршрут", "Открыть сайт"]):
+        if cols[index % 2].button(label, key=f'med_action_{index}', use_container_width=True):
+            with closing(get_conn()) as conn, conn: record_action(conn, item["id"], label.lower())
+            st.info("DEMO: действие отмечено локально, внешний сервис не открывался.")
+    if item["id"] in saved_ids:
+        st.success("Сохранено в «Мои варианты помощи».")
+    elif st.button("Сохранить", type="primary", use_container_width=True):
+        with closing(get_conn()) as conn, conn: save_option(conn, item["id"])
+        st.rerun()
+
+
 def render_find_help():
     if st.button("← Вернуться на главный экран"):
         go_to_help("home")
@@ -1885,6 +2007,10 @@ def render_find_help():
     st.write("Иногда поддержки приложения недостаточно. Здесь можно будет найти подходящий вариант профессиональной помощи.")
     st.info("Если чувствуешь, что нужна дополнительная поддержка, можно посмотреть доступные варианты.")
     st.warning("Каталог демонстрационный и не заменяет экстренную помощь. " + DEMO_NOTICE)
+    if st.button("🏥 Медицинская помощь рядом", type="primary", use_container_width=True):
+        st.session_state.medical_from_sos = False
+        st.session_state.page = "medical_help"
+        st.rerun()
     left, right = st.columns(2)
     if left.button("Мои варианты помощи", use_container_width=True):
         go_to_help("saved_help")
@@ -2035,6 +2161,18 @@ if st.session_state.page == "saved_help":
 
 if st.session_state.page == "help_guide":
     render_help_guide()
+    st.stop()
+
+if st.session_state.page == "medical_help":
+    render_medical_help()
+    st.stop()
+
+if st.session_state.page == "medical_detail":
+    render_medical_detail()
+    st.stop()
+
+if st.session_state.page == "medical_emergency":
+    render_medical_emergency()
     st.stop()
 
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
@@ -2255,6 +2393,10 @@ with tab_tips:
 
 with tab_help:
     st.subheader("Контакты помощи")
+    if st.button("🏥 Медицинская помощь рядом", key="general_medical_help", use_container_width=True):
+        st.session_state.medical_from_sos = False
+        st.session_state.page = "medical_help"
+        st.rerun()
     if st.button("Я употребил", key="help_post_use", use_container_width=True):
         st.session_state.page = "post_use"
         st.session_state.post_use_step = "safety"
