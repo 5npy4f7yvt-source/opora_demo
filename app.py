@@ -1,8 +1,9 @@
 import json
 import re
 import sqlite3
+from collections import Counter
 from contextlib import closing
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -140,6 +141,15 @@ def init_db():
         conn.execute("""
             CREATE TABLE IF NOT EXISTS recovery_support_preferences (
                 preference TEXT PRIMARY KEY
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS weekly_reflections (
+                week_start TEXT PRIMARY KEY,
+                hardest TEXT NOT NULL DEFAULT '',
+                helped_most TEXT NOT NULL DEFAULT '',
+                next_week TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
             )
         """)
         conn.execute("""
@@ -328,6 +338,83 @@ def action_statistics(entries):
             item["before"] += entry["craving_before"]
             item["after"] += entry["craving_after"]
     return grouped
+
+
+def week_period(offset=0, today=None):
+    """Return an inclusive rolling seven-calendar-day reporting period."""
+    today = today or date.today()
+    end = today - timedelta(days=offset * 7)
+    return end - timedelta(days=6), end
+
+
+def _split_tags(value):
+    """Split user-entered trigger text without inventing categories."""
+    return [part.strip() for part in re.split(r"[,;\n]+", value or "") if part.strip()]
+
+
+def save_weekly_reflection(week_start, hardest, helped_most, next_week):
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            """INSERT INTO weekly_reflections
+               (week_start, hardest, helped_most, next_week, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(week_start) DO UPDATE SET hardest=excluded.hardest,
+               helped_most=excluded.helped_most, next_week=excluded.next_week,
+               updated_at=excluded.updated_at""",
+            (week_start.isoformat(), hardest.strip(), helped_most.strip(),
+             next_week.strip(), datetime.now().isoformat(timespec="seconds")),
+        )
+
+
+def load_weekly_reflection(week_start):
+    with closing(get_conn()) as conn:
+        row = conn.execute(
+            "SELECT hardest, helped_most, next_week FROM weekly_reflections WHERE week_start=?",
+            (week_start.isoformat(),),
+        ).fetchone()
+    return dict(zip(("hardest", "helped_most", "next_week"), row or ("", "", "")))
+
+
+def build_weekly_summary(start, end):
+    """Build a local, structured weekly payload suitable for a future AI layer."""
+    start_dt = datetime.combine(start, time.min)
+    end_dt = datetime.combine(end + timedelta(days=1), time.min)
+    with closing(get_conn()) as conn:
+        checkins = pd.read_sql_query(
+            "SELECT * FROM checkins WHERE created_at>=? AND created_at<? ORDER BY created_at",
+            conn, params=(start_dt.isoformat(), end_dt.isoformat()),
+        )
+        sos_rows = conn.execute(
+            """SELECT created_at, situation_text, craving, stress_before, actions_json,
+               primary_action, craving_after, completed_at, comment
+               FROM sos_entries WHERE created_at>=? AND created_at<? ORDER BY created_at""",
+            (start_dt.isoformat(), end_dt.isoformat()),
+        ).fetchall()
+    sos = [dict(zip(("created_at", "situation_text", "craving_before", "stress_before",
+                    "actions_json", "primary_action", "craving_after", "completed_at", "comment"), row))
+           for row in sos_rows]
+    triggers = Counter()
+    for value in checkins.get("trigger_text", pd.Series(dtype=str)).dropna():
+        triggers.update(tag.casefold() for tag in _split_tags(value))
+    for entry in sos:
+        triggers.update(tag.casefold() for tag in _split_tags(entry["situation_text"]))
+    completed = [entry for entry in sos if entry["completed_at"]]
+    actions = action_statistics(completed)
+    averages = {key: (float(checkins[key].mean()) if not checkins.empty else None)
+                for key in ("mood", "stress", "craving", "sleep")}
+    sobriety_start = load_sobriety_start_date()
+    reflection = load_weekly_reflection(start)
+    return {
+        "period": {"start": start.isoformat(), "end": end.isoformat()},
+        "checkin_count": len(checkins), "averages": averages,
+        "sos_count": len(sos), "completed_sos_count": len(completed),
+        "sobriety_days_end": sobriety_days(sobriety_start, end) if sobriety_start else None,
+        "frequent_triggers": triggers.most_common(), "actions": actions,
+        "checkins": checkins, "sos_entries": sos,
+        "notes": [str(value) for value in checkins.get("note", pd.Series(dtype=str)).dropna()
+                  if str(value).strip()],
+        "reflection": reflection,
+    }
 
 
 def load_support_contact():
@@ -572,6 +659,9 @@ def render_profile():
         "использоваться для персонализированной поддержки."
     )
     st.write("Все вопросы необязательны. Данные хранятся локально и их можно изменить или удалить.")
+    if st.button("📅 История моих недель", use_container_width=True):
+        st.session_state.page = "weekly"
+        st.rerun()
 
     plan = load_sobriety_plan() or {"triggers": [], "warning_signs": [], "helpful_actions": [],
                                     "contacts": [], "avoid": "", "craving_steps": [], "reasons": ""}
@@ -951,6 +1041,167 @@ def render_helps():
                 st.rerun()
 
 
+def _metric_change(label, current, previous):
+    st.markdown(f"**{label}**")
+    if current is None:
+        st.write("Нет данных")
+    elif previous is None:
+        st.write(f"{current:.1f}/10")
+    else:
+        st.write(f"{previous:.1f} → {current:.1f}")
+        if current != previous:
+            direction = "ниже" if current < previous else "выше"
+            st.caption(f"Среднее значение было {direction}, чем на предыдущей неделе.")
+
+
+def render_weekly():
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("📅 Моя неделя")
+    all_checkins = load_checkins()
+    with closing(get_conn()) as conn:
+        first_sos = conn.execute("SELECT MIN(created_at) FROM sos_entries").fetchone()[0]
+    candidates = []
+    if not all_checkins.empty:
+        candidates.append(all_checkins["created_at"].min().date())
+    if first_sos:
+        candidates.append(datetime.fromisoformat(first_sos).date())
+    max_offset = max(((date.today() - min(candidates)).days // 7), 0) if candidates else 0
+    offset = st.selectbox(
+        "Период", range(max_offset + 1),
+        format_func=lambda value: (
+            "Последние 7 дней" if value == 0 else
+            f"{week_period(value)[0].strftime('%d.%m.%Y')} — {week_period(value)[1].strftime('%d.%m.%Y')}"
+        ),
+    )
+    start, end = week_period(offset)
+    current = build_weekly_summary(start, end)
+    previous = build_weekly_summary(start - timedelta(days=7), start - timedelta(days=1))
+    st.caption(f"{start.strftime('%d.%m.%Y')} — {end.strftime('%d.%m.%Y')}")
+
+    if current["checkin_count"] < 2 and current["sos_count"] == 0:
+        st.info("Пока недостаточно данных для полноценного отчёта.")
+
+    cols = st.columns(2)
+    values = [
+        ("Check-in", current["checkin_count"]),
+        ("Настроение", current["averages"]["mood"]),
+        ("Стресс", current["averages"]["stress"]),
+        ("Тяга", current["averages"]["craving"]),
+        ("Качество сна", current["averages"]["sleep"]),
+        ("SOS-эпизоды", current["sos_count"]),
+        ("Завершено SOS", current["completed_sos_count"]),
+        ("Дней трезвости к концу недели", current["sobriety_days_end"]),
+    ]
+    for index, (label, value) in enumerate(values):
+        shown = "Нет данных" if value is None else (f"{value:.1f}/10" if isinstance(value, float) else str(value))
+        cols[index % 2].metric(label, shown)
+
+    if previous["checkin_count"]:
+        st.subheader("Изменения относительно предыдущей недели")
+        for key, label in (("mood", "Настроение"), ("stress", "Стресс"),
+                           ("craving", "Тяга"), ("sleep", "Сон")):
+            _metric_change(label, current["averages"][key], previous["averages"][key])
+
+    st.subheader("Динамика")
+    if current["checkins"].empty:
+        st.caption("Нет check-in за этот период.")
+    else:
+        chart = current["checkins"].copy()
+        chart["created_at"] = pd.to_datetime(chart["created_at"])
+        chart = chart.set_index("created_at")
+        labels = {"mood": "Настроение", "stress": "Стресс", "craving": "Тяга", "sleep": "Сон"}
+        for key, label in labels.items():
+            st.caption(label)
+            st.line_chart(chart[[key]], height=140)
+
+    st.subheader("Самые сложные моменты")
+    moments = []
+    for _, row in current["checkins"].iterrows():
+        moments.append({"when": row["created_at"], "craving": row["craving"],
+                        "stress": row["stress"], "trigger": row["trigger_text"]})
+    for entry in current["sos_entries"]:
+        moments.append({"when": entry["created_at"], "craving": entry["craving_before"],
+                        "stress": entry["stress_before"], "trigger": entry["situation_text"],
+                        "after": entry["craving_after"], "helped": entry["primary_action"]})
+    for moment in sorted(moments, key=lambda item: item["craving"] or -1, reverse=True)[:3]:
+        when = pd.to_datetime(moment["when"])
+        st.markdown(f"**{when.strftime('%d.%m, %H:%M')}**")
+        st.write(f"Тяга: {moment['craving']}/10 · Стресс: {moment['stress']}/10")
+        if moment.get("trigger"):
+            st.write(f"Триггер: {moment['trigger']}")
+        if moment.get("after") is not None:
+            st.write(f"Тяга: {moment['craving']} → {moment['after']}")
+        if moment.get("helped"):
+            st.write(f"Что помогло: {moment['helped']}")
+    if not moments:
+        st.caption("Пока нет записей о сложных моментах.")
+
+    st.subheader("Частые триггеры недели")
+    if current["frequent_triggers"]:
+        st.write("На этой неделе чаще других отмечались:")
+        for index, (trigger, count) in enumerate(current["frequent_triggers"][:5], 1):
+            st.write(f"{index}. {trigger} — {count} раз")
+    else:
+        st.caption("Триггеры пока не отмечались.")
+
+    st.subheader("Что помогало")
+    if not current["actions"]:
+        st.info("Пока недостаточно случаев, чтобы увидеть устойчивую закономерность.")
+    for action, stats in sorted(current["actions"].items(), key=lambda item: -item[1]["count"]):
+        st.markdown(f"**{action}**")
+        st.write(f"Использовано {stats['count']} раз")
+        if stats["count"] >= 2:
+            st.write(f"Средняя тяга: {stats['before']/stats['count']:.1f} → {stats['after']/stats['count']:.1f}")
+        else:
+            st.caption("Пока недостаточно случаев, чтобы увидеть устойчивую закономерность.")
+
+    high = [m for m in moments if (m["craving"] or 0) >= 7]
+    st.subheader("Время сложных состояний")
+    if len(high) < 2:
+        st.caption("Пока недостаточно данных для распределения по времени суток.")
+    else:
+        periods = Counter()
+        for moment in high:
+            hour = pd.to_datetime(moment["when"]).hour
+            periods["Утро" if 6 <= hour < 12 else "День" if 12 <= hour < 18 else
+                    "Вечер" if 18 <= hour < 24 else "Ночь"] += 1
+        for name in ("Утро", "День", "Вечер", "Ночь"):
+            st.write(f"{name} — {periods[name]} эпизодов")
+        leader, count = periods.most_common(1)[0]
+        if list(periods.values()).count(count) == 1:
+            st.caption(f"На этой неделе высокая тяга чаще отмечалась: {leader.lower()}.")
+
+    st.subheader("Что получилось на этой неделе")
+    wins = [f"{current['checkin_count']} check-in"] if current["checkin_count"] else []
+    if current["sos_count"]:
+        wins.append(f"{current['sos_count']} раз обратился за поддержкой")
+    if current["completed_sos_count"]:
+        wins.append(f"завершено сложных эпизодов: {current['completed_sos_count']}")
+    if current["sobriety_days_end"] is not None:
+        week_start_days = sobriety_days(load_sobriety_start_date(), start - timedelta(days=1))
+        wins.append(f"{max(current['sobriety_days_end'] - week_start_days, 0)} дополнительных дней трезвости")
+    for win in wins:
+        st.write(f"• {win}")
+    if not wins:
+        st.caption("Здесь появятся фактические достижения за неделю.")
+
+    st.subheader("Личная рефлексия")
+    reflection = current["reflection"]
+    with st.form(f"weekly_reflection_{start}"):
+        hardest = st.text_area("Что было самым сложным на этой неделе?", value=reflection["hardest"])
+        helped = st.text_area("Что помогло тебе больше всего?", value=reflection["helped_most"])
+        next_week = st.text_area("Что ты хочешь попробовать на следующей неделе?", value=reflection["next_week"])
+        if st.form_submit_button("Сохранить рефлексию", use_container_width=True):
+            save_weekly_reflection(start, hardest, helped, next_week)
+            st.success("Рефлексия сохранена.")
+    reason = daily_reason(load_sobriety_reasons(), end)
+    if reason:
+        st.info(f"Ты писал, что одна из твоих причин — {reason}.")
+    st.caption("Отчёт основан только на сохранённых данных. Он не ставит диагнозов и не прогнозирует срыв.")
+
+
 init_db()
 
 st.markdown(
@@ -999,6 +1250,10 @@ if st.session_state.page == "helps":
     render_helps()
     st.stop()
 
+if st.session_state.page == "weekly":
+    render_weekly()
+    st.stop()
+
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
     st.session_state.page = "sos"
     st.rerun()
@@ -1013,6 +1268,10 @@ if st.button("🌱 Профиль восстановления", use_container_w
 
 if st.button("💚 Что мне помогает", use_container_width=True):
     st.session_state.page = "helps"
+    st.rerun()
+
+if st.button("📅 Моя неделя", use_container_width=True):
+    st.session_state.page = "weekly"
     st.rerun()
 
 st.markdown("### Почему сегодня стоит продолжать")
