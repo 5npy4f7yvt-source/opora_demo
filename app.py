@@ -147,6 +147,16 @@ def init_db():
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS ai_preferences (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                personalization_allowed INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.execute("""
+            INSERT OR IGNORE INTO ai_preferences (id, personalization_allowed)
+            VALUES (1, 0)
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS weekly_reflections (
                 week_start TEXT PRIMARY KEY,
                 hardest TEXT NOT NULL DEFAULT '',
@@ -627,6 +637,48 @@ def save_support_preferences(preferences):
         )
 
 
+def load_ai_personalization_consent():
+    """Load consent reserved for the future AI feature from local SQLite."""
+    with closing(get_conn()) as conn:
+        row = conn.execute(
+            "SELECT personalization_allowed FROM ai_preferences WHERE id = 1"
+        ).fetchone()
+    return bool(row[0]) if row else False
+
+
+def save_ai_personalization_consent(allowed):
+    """Store future personalization consent locally; it does not send any data."""
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            """INSERT INTO ai_preferences (id, personalization_allowed) VALUES (1, ?)
+               ON CONFLICT(id) DO UPDATE SET
+               personalization_allowed=excluded.personalization_allowed""",
+            (int(allowed),),
+        )
+
+
+def load_ai_profile_category_counts():
+    """Count populated local profile categories without exposing their contents."""
+    plan = load_sobriety_plan() or {
+        "triggers": [], "helpful_actions": [], "contacts": []
+    }
+    with closing(get_conn()) as conn:
+        latest_state = conn.execute("SELECT COUNT(*) FROM checkins").fetchone()[0]
+    patterns = get_confirmed_patterns_context()
+    pattern_count = sum(len(items) for items in patterns.values())
+    return [
+        ("МОИ ЦЕЛИ", len(load_profile_items("goals")), "записей"),
+        ("ПРИЧИНЫ ТРЕЗВОСТИ", len(load_sobriety_reasons()), "записей"),
+        ("МОИ ТРИГГЕРЫ", len(plan["triggers"]), "записей"),
+        ("МНЕ ПОМОГАЕТ", len(plan["helpful_actions"]), "записей"),
+        ("МНЕ НЕ ПОМОГАЕТ", len(load_profile_items("unhelpful")), "записей"),
+        ("МОИ ЛЮДИ ПОДДЕРЖКИ", len(plan["contacts"]), "контактов"),
+        ("ПОДТВЕРЖДЁННЫЕ ЗАКОНОМЕРНОСТИ", pattern_count, "записей"),
+        ("ПОСЛЕДНЕЕ СОСТОЯНИЕ", min(latest_state, 1), "записей"),
+        ("ПРЕДПОЧТЕНИЯ ОБЩЕНИЯ", len(load_support_preferences()), "настроек"),
+    ]
+
+
 def delete_recovery_profile_data():
     """Delete profile and shared plan fields, but preserve activity history and statistics."""
     with closing(get_conn()) as conn, conn:
@@ -883,6 +935,113 @@ def render_profile():
             delete_recovery_profile_data()
             st.success("Данные профиля восстановления удалены.")
             st.rerun()
+
+
+def render_ai_assistant():
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+
+    st.caption("ПЕРСОНАЛЬНАЯ ПОДДЕРЖКА · СКОРО")
+    st.header("✨ Персональный AI-помощник")
+    st.info("Будет доступно в полной версии")
+    st.write(
+        "В полной версии Опора сможет учитывать твоё состояние, цели, триггеры "
+        "и то, что помогало раньше, чтобы предлагать более персональную поддержку."
+    )
+
+    st.markdown("### Что помощник сможет делать")
+    abilities = [
+        "Поговорить, когда тяжело",
+        "Учитывать личные триггеры и текущее состояние",
+        "Напоминать, что помогало раньше",
+        "Учитывать цели и причины трезвости",
+        "Помогать разобрать сложную ситуацию",
+        "Предлагать один простой следующий шаг",
+        "Рекомендовать связаться с близким или специалистом, когда это уместно",
+    ]
+    left, right = st.columns(2)
+    for index, ability in enumerate(abilities):
+        with (left if index % 2 == 0 else right):
+            with st.container(border=True):
+                st.write(f"✓ {ability}")
+
+    st.markdown("### Как это будет выглядеть")
+    with st.container(border=True):
+        st.caption("ТЫ")
+        st.write("Сегодня очень тяжёлый вечер.")
+        st.caption("ОПОРА")
+        st.write(
+            "В похожих ситуациях тебе раньше помогала прогулка и разговор с человеком "
+            "поддержки. Хочешь начать с одного простого действия?"
+        )
+    st.warning("Демонстрационный пример. AI пока не подключён.")
+
+    st.markdown("### Какие данные AI сможет использовать")
+    st.caption("Только после запуска функции и с твоего разрешения.")
+    st.write(
+        "Мои цели · причины трезвости · мои триггеры · что мне помогает · "
+        "что мне не помогает · люди поддержки · подтверждённые закономерности · "
+        "последнее состояние · предпочтения общения"
+    )
+    with st.form("ai_consent_form"):
+        consent = st.toggle(
+            "Разрешить AI использовать мои данные для персонализации",
+            value=load_ai_personalization_consent(),
+        )
+        st.caption("Настройка начнёт использоваться после запуска AI-функции.")
+        if st.form_submit_button("Сохранить настройку", use_container_width=True):
+            save_ai_personalization_consent(consent)
+            st.success("Настройка сохранена локально.")
+
+    with st.expander("Что AI будет знать обо мне", expanded=True):
+        populated = [item for item in load_ai_profile_category_counts() if item[1]]
+        if not populated:
+            st.caption("В профиле пока нет заполненных категорий.")
+        for label, count, noun in populated:
+            st.markdown(f"**{label}**  \n{count} {noun}")
+        if st.button("Открыть профиль восстановления", use_container_width=True):
+            st.session_state.page = "profile"
+            st.rerun()
+
+    st.markdown("### Приватность")
+    st.write(
+        "В демо-версии персональные данные никуда не отправляются. Будущая AI-функция "
+        "будет использовать только те данные, которые пользователь разрешит использовать."
+    )
+    if st.button("🤝 Поговорить с человеком", use_container_width=True):
+        st.session_state.page = "human_help"
+        st.rerun()
+    if st.button("🆘 Мне сейчас очень тяжело", use_container_width=True, type="primary"):
+        st.session_state.page = "sos"
+        st.rerun()
+
+
+def render_human_help():
+    if st.button("← Вернуться к AI-помощнику"):
+        st.session_state.page = "ai"
+        st.rerun()
+    st.header("🤝 Поговорить с человеком")
+    st.write("Свяжись с человеком поддержки или открой SOS, если сейчас особенно тяжело.")
+    contact = load_support_contact() or load_sos_plan_contact()
+    if contact:
+        name, details = contact
+        st.markdown(f"**{name}**  \n{details}")
+        link = phone_link(details)
+        if link:
+            st.link_button("Позвонить", link, use_container_width=True)
+    else:
+        st.info("Контакт пока не добавлен. Его можно сохранить на вкладке «Помощь».")
+    st.error(
+        "Если есть непосредственная угроза жизни или безопасности — вызови местную "
+        "экстренную службу. Единый номер во многих странах Европы и в России: 112."
+    )
+    if st.button("🆘 Открыть SOS", use_container_width=True, type="primary"):
+        st.session_state.page = "sos"
+        st.rerun()
+    if st.button("На главный экран и к контактам помощи", use_container_width=True):
+        st.session_state.page = "home"
+        st.rerun()
 
 
 def render_sobriety_plan():
@@ -1334,6 +1493,14 @@ if st.session_state.page == "weekly":
     render_weekly()
     st.stop()
 
+if st.session_state.page == "ai":
+    render_ai_assistant()
+    st.stop()
+
+if st.session_state.page == "human_help":
+    render_human_help()
+    st.stop()
+
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
     st.session_state.page = "sos"
     st.rerun()
@@ -1344,6 +1511,10 @@ if st.button("🛡️ Мой план трезвости", use_container_width=T
 
 if st.button("🌱 Профиль восстановления", use_container_width=True):
     st.session_state.page = "profile"
+    st.rerun()
+
+if st.button("✨ Хочу поговорить · AI-помощник", use_container_width=True):
+    st.session_state.page = "ai"
     st.rerun()
 
 if st.button("💚 Что мне помогает", use_container_width=True):
