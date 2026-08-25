@@ -16,6 +16,10 @@ from relapse import (create_post_use_tables, load_periods, migrate_legacy_start,
                      save_post_use_checkin, set_active_period, sobriety_metrics)
 from nutrition import (MEALS, create_nutrition_tables, load_day, load_history,
                        load_settings, save_day_state, save_settings, set_meal)
+from help_catalog import (DEMO_NOTICE, create_help_tables, get_organization,
+                          list_organizations, list_saved, load_preferences,
+                          record_action, remove_option, save_option,
+                          save_preferences, update_note)
 
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
@@ -173,6 +177,7 @@ def init_db():
         create_patterns_table(conn)
         create_post_use_tables(conn)
         create_nutrition_tables(conn)
+        create_help_tables(conn)
         conn.execute("""
             INSERT OR IGNORE INTO daily_motivation_settings
             (id, enabled, reminder_time) VALUES (1, 1, '09:00')
@@ -953,6 +958,20 @@ def render_profile():
                 save_support_preferences(preferences)
                 st.success("Настройки поддержки сохранены.")
 
+    with st.expander("Какой формат помощи я готов рассматривать? · редактировать"):
+        with closing(get_conn()) as conn:
+            help_prefs = load_preferences(conn)
+        with st.form("profile_help_format_form"):
+            current = help_prefs["preferred_help_format"]
+            selected_format = st.selectbox(
+                "Необязательная настройка", PROFILE_HELP_FORMATS,
+                index=PROFILE_HELP_FORMATS.index(current) if current in PROFILE_HELP_FORMATS else 0,
+            )
+            if st.form_submit_button("Сохранить", use_container_width=True):
+                with closing(get_conn()) as conn, conn:
+                    save_preferences(conn, {**help_prefs, "preferred_help_format": selected_format})
+                st.success("Предпочтительный формат сохранён локально.")
+
     st.divider()
     with st.expander("Удаление данных профиля"):
         st.warning("Будут удалены данные профиля и общие с планом причины, триггеры и контакты. "
@@ -1165,6 +1184,8 @@ def render_sos():
         st.session_state.page = "post_use"
         st.session_state.post_use_step = "safety"
         st.rerun()
+    if st.button("Найти профессиональную помощь", key="sos_find_help", use_container_width=True):
+        go_to_help()
 
     st.subheader("Мой план трезвости")
     has_plan = load_sobriety_plan() is not None
@@ -1746,11 +1767,172 @@ def render_post_use():
         if st.button("Хочу обновить свой план трезвости", type="primary", use_container_width=True):
             st.session_state.page = "plan"
             st.rerun()
+        if st.button("Посмотреть варианты профессиональной помощи", use_container_width=True):
+            go_to_help()
         st.caption(
             "В плане можно добавить триггер или предупреждающее состояние, изменить действие "
             "на следующий раз и выбрать человека поддержки. Ничего не меняется без твоего подтверждения."
         )
     render_live_help(f"post_use_{step}")
+
+
+HELP_TYPES = ["реабилитация", "амбулаторная программа", "медицинская помощь",
+              "психологическая помощь", "группа поддержки", "консультант"]
+HELP_PRIORITIES = ["анонимность", "близко к дому", "возможность стационара",
+                   "возможность жить дома", "семейная программа",
+                   "медицинское сопровождение", "психолог", "группы поддержки",
+                   "невысокая стоимость", "онлайн", "не знаю"]
+PROFILE_HELP_FORMATS = ["пока только приложение", "консультант", "психолог",
+                        "группа поддержки", "амбулаторная программа", "реабилитация",
+                        "медицинская помощь", "пока не знаю"]
+
+
+def go_to_help(page="find_help"):
+    st.session_state.page = page
+    st.rerun()
+
+
+def render_help_guide():
+    if st.button("← Найти помощь"):
+        go_to_help()
+    st.header("Не знаю, какой вариант мне нужен")
+    sections = {
+        "Реабилитация": "Долгосрочная программа восстановления, часто с проживанием.",
+        "Амбулаторная помощь": "Человек продолжает жить дома и регулярно посещает специалистов или программу.",
+        "Медицинская помощь": "Нужна, когда требуется медицинская оценка состояния, интоксикации, синдрома отмены или других проблем со здоровьем.",
+        "Психологическая помощь": "Работа с психологом или психотерапевтом.",
+        "Группы поддержки": "Регулярные встречи с другими людьми, проходящими восстановление.",
+    }
+    st.info("Этот экран помогает сравнить форматы, но не определяет, какой из них нужен именно тебе.")
+    for title, description in sections.items():
+        st.subheader(title)
+        st.write(description)
+
+
+def render_saved_help():
+    if st.button("← Найти помощь"):
+        go_to_help()
+    st.header("Мои варианты помощи")
+    with closing(get_conn()) as conn:
+        items = list_saved(conn)
+    if not items:
+        st.info("Здесь появятся сохранённые варианты.")
+    for item in items:
+        with st.container(border=True):
+            st.subheader(item["name"])
+            st.caption(f'{item["help_type"]} · {item["city"]}')
+            st.warning(DEMO_NOTICE)
+            note = st.text_input("Личная заметка", item["note"],
+                                 key=f'saved_note_{item["id"]}',
+                                 placeholder="Например: позвонить завтра")
+            left, right = st.columns(2)
+            if left.button("Сохранить заметку", key=f'note_{item["id"]}', use_container_width=True):
+                with closing(get_conn()) as conn, conn:
+                    update_note(conn, item["id"], note)
+                st.success("Заметка сохранена локально.")
+            if right.button("Удалить", key=f'remove_{item["id"]}', use_container_width=True):
+                with closing(get_conn()) as conn, conn:
+                    remove_option(conn, item["id"])
+                st.rerun()
+
+
+def render_help_detail():
+    if st.button("← К каталогу"):
+        go_to_help()
+    with closing(get_conn()) as conn:
+        item = get_organization(conn, st.session_state.get("help_organization_id"))
+        saved_ids = {row["id"] for row in list_saved(conn)}
+    if not item:
+        st.error("Организация не найдена.")
+        return
+    st.header(item["name"])
+    st.warning(DEMO_NOTICE)
+    for label, value in [("Тип помощи", item["help_type"]),
+                         ("Город / адрес", f'{item["city"]} / {item["address"]}'),
+                         ("Формат", item["formats"]), ("Описание", item["description"]),
+                         ("Кому может подойти", item["suitable_for"]),
+                         ("Стоимость", item["cost"] or "не указано")]:
+        st.markdown(f"**{label}**")
+        st.write(value)
+    st.markdown("**Дополнительно**")
+    st.write("Круглосуточно: " + ("да" if item["round_the_clock"] else "нет"))
+    st.write("Анонимное обращение: " + ("да" if item["anonymous"] else "не указано"))
+    st.write("Семейная консультация: " + ("да" if item["family_consultation"] else "нет"))
+    st.write("Медицинская помощь: " + ("да" if item["medical_help"] else "нет"))
+    st.markdown("**Контакты**")
+    st.write(f'{item["phone"]} · {item["website"]}')
+    st.caption("Нажатие фиксируется как действие в демо, но не означает, что связь состоялась.")
+    cols = st.columns(2)
+    actions = [("Позвонить", "позвонить"), ("Написать", "написать"),
+               ("Открыть сайт", "открыть сайт")]
+    for index, (label, action) in enumerate(actions):
+        if cols[index % 2].button(label, key=f'contact_{action}', use_container_width=True):
+            with closing(get_conn()) as conn, conn:
+                record_action(conn, item["id"], action)
+            st.info("DEMO: действие записано локально; внешний сервис не открывался.")
+    if item["id"] in saved_ids:
+        st.success("Сохранено в «Мои варианты помощи».")
+    elif st.button("Сохранить в мои варианты", type="primary", use_container_width=True):
+        with closing(get_conn()) as conn, conn:
+            save_option(conn, item["id"])
+        st.rerun()
+
+
+def render_find_help():
+    if st.button("← Вернуться на главный экран"):
+        go_to_help("home")
+    st.header("🤝 Найти помощь")
+    st.write("Иногда поддержки приложения недостаточно. Здесь можно будет найти подходящий вариант профессиональной помощи.")
+    st.info("Если чувствуешь, что нужна дополнительная поддержка, можно посмотреть доступные варианты.")
+    st.warning("Каталог демонстрационный и не заменяет экстренную помощь. " + DEMO_NOTICE)
+    left, right = st.columns(2)
+    if left.button("Мои варианты помощи", use_container_width=True):
+        go_to_help("saved_help")
+    if right.button("Не знаю, какой вариант мне нужен", use_container_width=True):
+        go_to_help("help_guide")
+
+    category_labels = ["Реабилитационные центры", "Амбулаторная помощь", "Медицинская помощь",
+                       "Психолог / психотерапевт", "Группы поддержки", "Консультант", "Горячая линия"]
+    category_map = dict(zip(category_labels, [*HELP_TYPES, "горячая линия"]))
+    selected_label = st.selectbox("Выбери тип помощи", ["Не выбрано", *category_labels])
+    if selected_label == "Не выбрано":
+        st.caption("Сначала выбери категорию — каталог не будет показан целиком.")
+    elif category_map[selected_label] == "горячая линия":
+        st.info("Горячая линия будет добавлена после проверки реальных контактов. В DEMO вымышленные экстренные номера не показываются.")
+    else:
+        with st.expander("Фильтры", expanded=True):
+            city_choice = st.selectbox("Город", ["Любой", "Москва", "Санкт-Петербург", "Казань", "Екатеринбург", "Новосибирск", "Ввести вручную"])
+            city = st.text_input("Напиши город") if city_choice == "Ввести вручную" else ("" if city_choice == "Любой" else city_choice)
+            formats = st.multiselect("Формат", ["стационар", "амбулаторно", "онлайн", "очно"])
+            cost = st.selectbox("Стоимость", ["Любая", "бесплатно", "платно", "не указано"])
+            anonymity = st.selectbox("Анонимность", ["Любая", "анонимно", "не указано"])
+        with closing(get_conn()) as conn:
+            items = list_organizations(conn, city, category_map[selected_label], formats,
+                                       "" if cost == "Любая" else cost,
+                                       "" if anonymity == "Любая" else anonymity)
+        st.subheader("Демонстрационные варианты")
+        if not items:
+            st.info("По выбранным фильтрам демо-вариантов нет.")
+        for item in items:
+            with st.container(border=True):
+                st.subheader(item["name"])
+                st.write(f'{item["city"]} · {item["formats"]} · {item["cost"]}')
+                st.warning(DEMO_NOTICE)
+                if st.button("Открыть карточку", key=f'open_org_{item["id"]}', use_container_width=True):
+                    st.session_state.help_organization_id = item["id"]
+                    go_to_help("help_detail")
+
+    st.divider()
+    with closing(get_conn()) as conn:
+        prefs = load_preferences(conn)
+    with st.expander("Что для тебя важно при выборе помощи?"):
+        with st.form("help_preferences_form"):
+            priorities = st.multiselect("Можно выбрать несколько", HELP_PRIORITIES,
+                                        default=prefs["priorities"])
+            if st.form_submit_button("Сохранить локально", use_container_width=True):
+                with closing(get_conn()) as conn, conn:
+                    save_preferences(conn, {**prefs, "priorities": priorities})
+                st.success("Ответы сохранены локально. AI-рекомендации не используются.")
 
 
 def render_next_day_checkin(episode_id):
@@ -1839,6 +2021,22 @@ if st.session_state.page == "post_use":
     render_post_use()
     st.stop()
 
+if st.session_state.page == "find_help":
+    render_find_help()
+    st.stop()
+
+if st.session_state.page == "help_detail":
+    render_help_detail()
+    st.stop()
+
+if st.session_state.page == "saved_help":
+    render_saved_help()
+    st.stop()
+
+if st.session_state.page == "help_guide":
+    render_help_guide()
+    st.stop()
+
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
     st.session_state.page = "sos"
     st.rerun()
@@ -1865,6 +2063,10 @@ if st.button("📅 Моя неделя", use_container_width=True):
 
 if st.button("🍽️ Питание", use_container_width=True):
     st.session_state.page = "nutrition"
+    st.rerun()
+
+if st.button("🤝 Найти помощь", use_container_width=True):
+    st.session_state.page = "find_help"
     st.rerun()
 
 with st.expander("Нужен другой вид поддержки?"):
