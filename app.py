@@ -43,6 +43,49 @@ def init_db():
                 done INTEGER NOT NULL DEFAULT 0
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sobriety_profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                start_date TEXT NOT NULL
+            )
+        """)
+
+
+def load_sobriety_start_date():
+    with closing(get_conn()) as conn:
+        row = conn.execute(
+            "SELECT start_date FROM sobriety_profile WHERE id = 1"
+        ).fetchone()
+    return date.fromisoformat(row[0]) if row else None
+
+
+def save_sobriety_start_date(start_date):
+    with closing(get_conn()) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO sobriety_profile (id, start_date)
+            VALUES (1, ?)
+            ON CONFLICT(id) DO UPDATE SET start_date = excluded.start_date
+            """,
+            (start_date.isoformat(),),
+        )
+
+
+def sobriety_days(start_date, today=None):
+    """Return the number of completed calendar days since sobriety began."""
+    today = today or date.today()
+    return max((today - start_date).days, 0)
+
+
+def sobriety_day_label(days):
+    """Return a grammatically correct Russian label for a day count."""
+    if days % 10 == 1 and days % 100 != 11:
+        noun = "день"
+    elif days % 10 in (2, 3, 4) and days % 100 not in (12, 13, 14):
+        noun = "дня"
+    else:
+        noun = "дней"
+    return f"{days} {noun} трезвости"
 
 
 def save_checkin(mood, stress, craving, sleep, trigger_text, note):
@@ -109,8 +152,76 @@ def mark_done(reminder_id):
 
 init_db()
 
+st.markdown(
+    """
+    <style>
+    .sobriety-card {
+        padding: 1.5rem;
+        margin: .75rem 0 1.25rem;
+        border: 1px solid rgba(46, 139, 87, .3);
+        border-radius: 1rem;
+        background: linear-gradient(135deg, rgba(46, 139, 87, .16), rgba(80, 180, 150, .06));
+        text-align: center;
+        box-shadow: 0 4px 18px rgba(20, 90, 65, .08);
+    }
+    .sobriety-card__count {
+        margin: 0;
+        font-size: clamp(2rem, 8vw, 3.5rem);
+        font-weight: 750;
+        line-height: 1.1;
+    }
+    .sobriety-card__caption { margin: .55rem 0 0; opacity: .75; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.title(f"🫶 {APP_NAME}")
 st.caption("Демо-приложение для поддержки людей, стремящихся сохранять трезвость.")
+
+sobriety_start_date = load_sobriety_start_date()
+if sobriety_start_date:
+    days = sobriety_days(sobriety_start_date)
+    st.markdown(
+        f"""
+        <div class="sobriety-card">
+            <p class="sobriety-card__count">{sobriety_day_label(days)}</p>
+            <p class="sobriety-card__caption">
+                Начало пути: {sobriety_start_date.strftime('%d.%m.%Y')}
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.expander("Изменить дату начала трезвости"):
+        with st.form("edit_sobriety_date_form"):
+            updated_start_date = st.date_input(
+                "Дата начала",
+                value=sobriety_start_date,
+                max_value=date.today(),
+            )
+            if st.form_submit_button("Сохранить дату", use_container_width=True):
+                save_sobriety_start_date(updated_start_date)
+                st.rerun()
+else:
+    st.markdown(
+        """
+        <div class="sobriety-card">
+            <p class="sobriety-card__count">Ваш путь трезвости</p>
+            <p class="sobriety-card__caption">Добавьте дату, чтобы видеть свой прогресс каждый день.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.form("new_sobriety_date_form"):
+        new_start_date = st.date_input(
+            "Указать дату начала трезвости",
+            value=date.today(),
+            max_value=date.today(),
+        )
+        if st.form_submit_button("Сохранить дату", use_container_width=True):
+            save_sobriety_start_date(new_start_date)
+            st.rerun()
 
 st.info(
     "Это демо и не заменяет врача, психотерапевта или экстренную помощь. "
