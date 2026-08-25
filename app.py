@@ -1,3 +1,4 @@
+import json
 import re
 import sqlite3
 from contextlib import closing
@@ -63,6 +64,21 @@ def init_db():
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 name TEXT NOT NULL,
                 contact TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sobriety_plan (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                reasons TEXT NOT NULL DEFAULT '', triggers TEXT NOT NULL DEFAULT '[]',
+                warning_signs TEXT NOT NULL DEFAULT '[]', helpful_actions TEXT NOT NULL DEFAULT '[]',
+                avoid TEXT NOT NULL DEFAULT '', craving_steps TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sobriety_plan_contacts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                contact TEXT NOT NULL, comment TEXT NOT NULL DEFAULT ''
             )
         """)
 
@@ -208,6 +224,101 @@ def phone_link(contact):
     return f"tel:{normalized}" if normalized else None
 
 
+def load_sobriety_plan():
+    with closing(get_conn()) as conn:
+        row = conn.execute("""SELECT reasons, triggers, warning_signs, helpful_actions,
+            avoid, craving_steps, updated_at FROM sobriety_plan WHERE id = 1""").fetchone()
+        contacts = conn.execute("SELECT name, contact, comment FROM sobriety_plan_contacts ORDER BY id").fetchall()
+    if not row:
+        return None
+    return {"reasons": row[0], "triggers": json.loads(row[1]),
+            "warning_signs": json.loads(row[2]), "helpful_actions": json.loads(row[3]),
+            "avoid": row[4], "craving_steps": json.loads(row[5]),
+            "updated_at": row[6], "contacts": contacts}
+
+
+def save_sobriety_plan(plan, contacts):
+    """Save the complete editable plan atomically in SQLite."""
+    with closing(get_conn()) as conn, conn:
+        conn.execute("""INSERT INTO sobriety_plan
+            (id, reasons, triggers, warning_signs, helpful_actions, avoid, craving_steps, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET reasons=excluded.reasons, triggers=excluded.triggers,
+            warning_signs=excluded.warning_signs, helpful_actions=excluded.helpful_actions,
+            avoid=excluded.avoid, craving_steps=excluded.craving_steps, updated_at=excluded.updated_at""",
+            (plan["reasons"], json.dumps(plan["triggers"], ensure_ascii=False),
+             json.dumps(plan["warning_signs"], ensure_ascii=False),
+             json.dumps(plan["helpful_actions"], ensure_ascii=False), plan["avoid"],
+             json.dumps(plan["craving_steps"], ensure_ascii=False),
+             datetime.now().isoformat(timespec="seconds")))
+        conn.execute("DELETE FROM sobriety_plan_contacts")
+        conn.executemany("INSERT INTO sobriety_plan_contacts (name, contact, comment) VALUES (?, ?, ?)", contacts)
+
+
+def clean_editor_values(editor_data, column):
+    return [str(value).strip() for value in editor_data[column].tolist()
+            if pd.notna(value) and str(value).strip()]
+
+
+def render_sobriety_plan():
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("🛡️ Мой план трезвости")
+    st.write("Составьте его в спокойный момент, чтобы нужные шаги были под рукой.")
+    saved = load_sobriety_plan()
+    if not saved:
+        st.info("Создайте свой план заранее, чтобы он был под рукой в сложный момент")
+    defaults = saved or {"reasons": "", "triggers": [], "warning_signs": [],
+                         "helpful_actions": [], "contacts": [], "avoid": "", "craving_steps": []}
+    with st.form("sobriety_plan_form"):
+        reasons = st.text_area("Почему я хочу оставаться трезвым", value=defaults["reasons"],
+            placeholder="Семья, здоровье, работа, отношения, деньги, личные цели…")
+        st.subheader("Мои основные триггеры")
+        st.caption("Добавляйте готовые или собственные варианты — по одному в строке.")
+        presets = ["Стресс", "Конфликт", "Одиночество", "Алкоголь", "Определённые люди",
+                   "Определённые места", "Усталость", "Деньги", "Вечеринки"]
+        selected = st.multiselect("Частые варианты", presets,
+            default=[item for item in defaults["triggers"] if item in presets])
+        custom = st.data_editor(pd.DataFrame({"Триггер": [x for x in defaults["triggers"] if x not in presets]}),
+                                num_rows="dynamic", use_container_width=True, hide_index=True)
+        st.subheader("Как я обычно понимаю, что ситуация становится опасной")
+        signs = st.data_editor(pd.DataFrame({"Признак": defaults["warning_signs"]}),
+                               num_rows="dynamic", use_container_width=True, hide_index=True)
+        st.caption("Например: изолируюсь, появляется тревога, перестаю отвечать близким.")
+        st.subheader("Что мне помогает")
+        helps = st.data_editor(pd.DataFrame({"Действие": defaults["helpful_actions"]}),
+                               num_rows="dynamic", use_container_width=True, hide_index=True)
+        st.caption("Например: прогулка, звонок другу, еда, сон или группа поддержки.")
+        st.subheader("Люди, которым я могу позвонить")
+        contacts = st.data_editor(pd.DataFrame(defaults["contacts"],
+            columns=["Имя", "Телефон или связь", "Комментарий"]), num_rows="dynamic",
+            use_container_width=True, hide_index=True)
+        st.caption("Строки можно добавлять и удалять. Например: «можно звонить ночью».")
+        avoid = st.text_area("Места и ситуации, которых лучше избегать", value=defaults["avoid"],
+                             placeholder="Перечислите места, людей или ситуации…")
+        st.subheader("Что я сделаю при сильной тяге")
+        st.caption("Расположите действия в нужной последовательности — первое действие сверху.")
+        steps = st.data_editor(pd.DataFrame({"Шаг": defaults["craving_steps"]}),
+                               num_rows="dynamic", use_container_width=True, hide_index=True)
+        submitted = st.form_submit_button("Сохранить мой план", type="primary", use_container_width=True)
+    if submitted:
+        contact_rows = []
+        for _, row in contacts.iterrows():
+            values = tuple("" if pd.isna(v) else str(v).strip() for v in row.tolist())
+            if any(values):
+                if not values[0] or not values[1]:
+                    st.error("Для каждого контакта заполните имя и способ связи.")
+                    return
+                contact_rows.append(values)
+        save_sobriety_plan({"reasons": reasons.strip(),
+            "triggers": list(dict.fromkeys(selected + clean_editor_values(custom, "Триггер"))),
+            "warning_signs": clean_editor_values(signs, "Признак"),
+            "helpful_actions": clean_editor_values(helps, "Действие"), "avoid": avoid.strip(),
+            "craving_steps": clean_editor_values(steps, "Шаг")}, contact_rows)
+        st.success("План трезвости сохранён. Его можно изменить в любое время.")
+
+
 def render_sos():
     if st.button("← Вернуться на главный экран"):
         st.session_state.page = "home"
@@ -218,6 +329,15 @@ def render_sos():
         "Сейчас важно не оставаться с этим в одиночку. "
         "Давай сосредоточимся на ближайших 10 минутах."
     )
+
+    st.subheader("Мой план трезвости")
+    has_plan = load_sobriety_plan() is not None
+    if not has_plan:
+        st.info("Создайте свой план заранее, чтобы он был под рукой в сложный момент")
+    button_label = "Открыть мой план трезвости" if has_plan else "Создать мой план трезвости"
+    if st.button(button_label, key="sos_plan_button", use_container_width=True):
+        st.session_state.page = "plan"
+        st.rerun()
 
     st.subheader("Что сделать прямо сейчас")
     actions = [
@@ -323,8 +443,16 @@ if st.session_state.page == "sos":
     render_sos()
     st.stop()
 
+if st.session_state.page == "plan":
+    render_sobriety_plan()
+    st.stop()
+
 if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
     st.session_state.page = "sos"
+    st.rerun()
+
+if st.button("🛡️ Мой план трезвости", use_container_width=True):
+    st.session_state.page = "plan"
     st.rerun()
 
 sobriety_start_date = load_sobriety_start_date()
