@@ -22,6 +22,10 @@ from help_catalog import (DEMO_NOTICE, create_help_tables, get_organization,
                           save_preferences, update_note)
 from medical_catalog import (MEDICAL_DEMO_NOTICE, SQLiteMedicalOrganizationSource,
                              create_medical_catalog, filter_medical_organizations)
+from human_support import (CONSENT_OPTIONS, cancel_history_item,
+                           create_human_support_tables, list_history,
+                           list_support_contacts, load_country, load_permissions,
+                           save_consultation_request, save_country, save_permissions)
 
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
@@ -181,6 +185,7 @@ def init_db():
         create_nutrition_tables(conn)
         create_help_tables(conn)
         create_medical_catalog(conn)
+        create_human_support_tables(conn)
         conn.execute("""
             INSERT OR IGNORE INTO daily_motivation_settings
             (id, enabled, reminder_time) VALUES (1, 1, '09:00')
@@ -1068,30 +1073,94 @@ def render_ai_assistant():
 
 
 def render_human_help():
-    if st.button("← Вернуться к AI-помощнику"):
-        st.session_state.page = "ai"
-        st.rerun()
-    st.header("🤝 Поговорить с человеком")
-    st.write("Свяжись с человеком поддержки или открой SOS, если сейчас особенно тяжело.")
-    contact = load_support_contact() or load_sos_plan_contact()
-    if contact:
-        name, details = contact
-        st.markdown(f"**{name}**  \n{details}")
-        link = phone_link(details)
-        if link:
-            st.link_button("Позвонить", link, use_container_width=True)
-    else:
-        st.info("Контакт пока не добавлен. Его можно сохранить на вкладке «Помощь».")
-    st.error(
-        "Если есть непосредственная угроза жизни или безопасности — вызови местную "
-        "экстренную службу. Единый номер во многих странах Европы и в России: 112."
-    )
-    if st.button("🆘 Открыть SOS", use_container_width=True, type="primary"):
-        st.session_state.page = "sos"
-        st.rerun()
-    if st.button("На главный экран и к контактам помощи", use_container_width=True):
+    if st.button("← Вернуться на главный экран"):
         st.session_state.page = "home"
         st.rerun()
+    st.header("🤝 Поговорить с человеком")
+    st.caption("DEMO · данные остаются только в локальной SQLite-базе")
+    if st.button("🆘 Мне нужна срочная помощь", key="human_urgent_top",
+                 use_container_width=True, type="primary"):
+        st.session_state.page = "medical_emergency"
+        st.rerun()
+
+    people_tab, consultant_tab, hotline_tab, history_tab = st.tabs(
+        ["Мои люди", "Консультант", "Горячая линия", "Мои обращения"])
+    with people_tab:
+        st.subheader("Мой человек поддержки")
+        with closing(get_conn()) as conn:
+            contacts = list_support_contacts(conn)
+        if not contacts:
+            st.info("Добавь контакт в «Профиле восстановления» или «Моём плане трезвости».")
+        for index, contact in enumerate(contacts):
+            with st.container(border=True):
+                st.markdown(f"**{contact['name']}**  \n{contact['contact']}")
+                st.write(contact["comment"] or "Комментарий не добавлен.")
+                st.caption(f"{contact['source']} · " + ("Можно предлагать в SOS" if contact["suggest_in_sos"] else "Не предлагать в SOS"))
+                cols = st.columns(2)
+                link = phone_link(contact["contact"])
+                if link:
+                    cols[0].link_button("Позвонить", link, use_container_width=True)
+                else:
+                    cols[0].button("Позвонить", key=f"human_call_{index}", disabled=True, use_container_width=True)
+                cols[1].button("Написать", key=f"human_write_{index}", disabled=True, use_container_width=True)
+
+    with consultant_tab:
+        st.subheader("Поговорить с консультантом")
+        st.info("В полной версии здесь можно будет начать разговор с живым консультантом.")
+        st.write("Текстовый чат · голосовой звонок · видеозвонок")
+        st.warning("Скоро")
+        st.subheader("Оставить запрос")
+        with st.form("demo_consultation_request"):
+            method = st.selectbox("Как удобнее связаться", ["текстовый чат", "голосовой звонок", "видеозвонок"])
+            convenient = st.text_input("Когда удобно")
+            message = st.text_area("Кратко, о чём хочется поговорить")
+            urgency = st.radio("Срочность", ["не срочно", "сегодня", "как можно скорее"])
+            submitted = st.form_submit_button("Сохранить DEMO-запрос", use_container_width=True)
+        if submitted:
+            with closing(get_conn()) as conn, conn:
+                save_consultation_request(conn, method, convenient, message, urgency)
+            st.success("Запрос сохранён в демо-версии. В полноценной версии он будет передаваться консультанту.")
+        st.subheader("Что я разрешаю показать консультанту")
+        st.write("В полной версии ты сам будешь решать, какие данные можно показать консультанту.")
+        with closing(get_conn()) as conn:
+            current = load_permissions(conn)
+        with st.form("consultant_permissions"):
+            st.checkbox("только сообщение, которое я отправил", value=True, disabled=True)
+            chosen = {key: st.checkbox(label, value=current[key], key=f"permission_{key}") for key, label in CONSENT_OPTIONS.items()}
+            if st.form_submit_button("Сохранить выбор", use_container_width=True):
+                with closing(get_conn()) as conn, conn: save_permissions(conn, chosen)
+                st.success("Выбор сохранён. Его можно изменить позже.")
+
+    with hotline_tab:
+        st.subheader("Горячая линия")
+        st.info("В полной версии здесь будут проверенные номера помощи для страны и региона пользователя.")
+        countries = {"Не выбрана": "", "Россия": "RU", "Казахстан": "KZ", "Беларусь": "BY", "Другая страна": "OTHER"}
+        with closing(get_conn()) as conn: saved_country = load_country(conn)
+        names = list(countries); default = names.index(saved_country["name"]) if saved_country["name"] in names else 0
+        country = st.selectbox("Выбрать страну", names, index=default)
+        if st.button("Выбрать страну", use_container_width=True):
+            with closing(get_conn()) as conn, conn: save_country(conn, countries[country], country)
+            st.success("Страна сохранена локально.")
+        st.warning("В DEMO номера не показаны: непроверенных реальных контактов здесь нет.")
+        if st.button("🩺 Найти специалиста", use_container_width=True):
+            st.session_state.page = "find_help"; st.rerun()
+
+    with history_tab:
+        st.subheader("Мои обращения")
+        with closing(get_conn()) as conn: history = list_history(conn)
+        if not history: st.info("Обращений пока нет.")
+        for item in history:
+            with st.container(border=True):
+                st.markdown(f"**{item['type']}** · {item['status']}")
+                st.caption(item["created_at"].replace("T", " "))
+                st.write(item["comment"] or "Без комментария")
+                if item["status"] != "отменено" and st.button("Отменить", key=f"cancel_history_{item['id']}"):
+                    with closing(get_conn()) as conn, conn: cancel_history_item(conn, item["id"])
+                    st.rerun()
+
+    if st.button("🆘 Мне нужна срочная помощь", key="human_urgent_bottom",
+                 use_container_width=True, type="primary"):
+        st.session_state.page = "medical_emergency"; st.rerun()
 
 
 def render_sobriety_plan():
@@ -1183,6 +1252,11 @@ def render_sos():
 
     st.header("Мне сейчас тяжело")
     st.write("Сейчас важно не оставаться с этим в одиночку. Давай сосредоточимся на ближайших 10 минутах.")
+    if st.button("🤝 Поговорить с человеком", key="sos_human_help",
+                 type="primary", use_container_width=True):
+        st.session_state.page = "human_help"
+        st.rerun()
+    st.caption("Варианты в этом разделе: мой человек поддержки → консультант → горячая линия → профессиональная помощь.")
     if st.button("🏥 Найти медицинскую помощь", key="sos_medical", use_container_width=True):
         st.session_state.medical_from_sos = True
         st.session_state.page = "medical_help"
@@ -1768,6 +1842,10 @@ def render_post_use():
     else:
         st.success("Запись сохранена. Предыдущая история и все завершённые периоды сохранены.")
         st.subheader("Что может помочь прямо сейчас?")
+        if st.button("🤝 Хочу поговорить с кем-то", type="primary",
+                     use_container_width=True):
+            st.session_state.page = "human_help"
+            st.rerun()
         if st.button("Открыть мой план трезвости", use_container_width=True):
             st.session_state.page = "plan"
             st.rerun()
@@ -2007,6 +2085,9 @@ def render_find_help():
     st.write("Иногда поддержки приложения недостаточно. Здесь можно будет найти подходящий вариант профессиональной помощи.")
     st.info("Если чувствуешь, что нужна дополнительная поддержка, можно посмотреть доступные варианты.")
     st.warning("Каталог демонстрационный и не заменяет экстренную помощь. " + DEMO_NOTICE)
+    if st.button("🤝 Поговорить с человеком", use_container_width=True):
+        st.session_state.page = "human_help"
+        st.rerun()
     if st.button("🏥 Медицинская помощь рядом", type="primary", use_container_width=True):
         st.session_state.medical_from_sos = False
         st.session_state.page = "medical_help"
@@ -2189,6 +2270,10 @@ if st.button("🌱 Профиль восстановления", use_container_w
 
 if st.button("✨ Хочу поговорить · AI-помощник", use_container_width=True):
     st.session_state.page = "ai"
+    st.rerun()
+
+if st.button("🤝 Поговорить с человеком", use_container_width=True):
+    st.session_state.page = "human_help"
     st.rerun()
 
 if st.button("💚 Что мне помогает", use_container_width=True):
