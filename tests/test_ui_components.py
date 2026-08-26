@@ -101,6 +101,7 @@ def test_no_duplicate_visible_routes():
     assert len(VISIBLE_ROUTES)==len(set(VISIBLE_ROUTES))
 
 def test_assets_and_hero_fallback():
+    assert image_data_uri('home_progress.webp').startswith('data:image/webp;base64,')
     assert image_data_uri('missing.webp') is None
     assert image_data_uri('../../app.py') is None
     assert 'opora-hero--fallback' in hero_image('Опора',image='missing.webp',render=False)
@@ -135,7 +136,13 @@ def test_home_visual_components_remain_scoped():
     assert 'opora-home-section-header' in home_section_header('Сегодня', render=False)
     reason = home_reason_card('<Моя причина>', render=False)
     assert 'opora-home-reason' in reason and '&lt;Моя причина&gt;' in reason
-    assert 'rgba(24,35,30,.72) 0%' in inspect.getsource(hero_image)
+    home_hero = hero_image('дня в текущей серии', '30 дней', image='home_progress.webp',
+                           position='center', value=12, home=True, render=False)
+    assert 'background-position:center' in home_hero
+    assert 'rgba(20,32,27,.70) 0%' in home_hero
+    assert 'rgba(20,32,27,.45) 42%' in home_hero
+    assert 'rgba(20,32,27,.12) 72%' in home_hero
+    assert 'rgba(20,32,27,.02) 100%' in home_hero
 
 
 def test_mobile_canvas_horizontal_containment_regression():
