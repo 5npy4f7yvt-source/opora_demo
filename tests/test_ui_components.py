@@ -264,9 +264,17 @@ def test_shared_hub_design_book_and_action_rail_contract():
     source=inspect.getsource(nav_row)
     assert 'hub_action_card(' in source
     rail=DESIGN_SYSTEM_CSS.split('[class*="st-key-hub_action_"] button{',1)[1].split('}',1)[0]
-    assert 'gap:10px' in rail and 'padding:12px 42px 12px 14px' in rail
+    assert 'gap:0!important' in rail and 'padding:12px 42px 12px 14px' in rail
+    content_rail=DESIGN_SYSTEM_CSS.split(
+        '[class*="st-key-hub_action_"] button > div{',1)[1].split('}',1)[0]
+    for declaration in ('display:flex!important', 'justify-content:flex-start!important',
+                        'width:100%!important', 'gap:10px!important'):
+        assert declaration in content_rail
     assert 'flex:0 0 32px' in DESIGN_SYSTEM_CSS
-    assert 'flex:1!important' in DESIGN_SYSTEM_CSS and 'min-width:0!important' in DESIGN_SYSTEM_CSS
+    markdown=DESIGN_SYSTEM_CSS.split(
+        '[class*="st-key-hub_action_"] button [data-testid="stMarkdownContainer"]{',1
+    )[1].split('}',1)[0]
+    assert 'flex:1 1 auto!important' in markdown and 'min-width:0!important' in markdown
 
 
 def test_five_hubs_share_layout_primitives_without_global_gap_hack():
