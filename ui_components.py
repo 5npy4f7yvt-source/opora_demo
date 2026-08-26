@@ -81,10 +81,12 @@ h3{font-size:17px!important;line-height:1.3!important;font-weight:650!important;
 p,label,.stCaption{line-height:1.48}.stCaption{color:var(--opora-text-secondary)!important;font-size:13px!important}
 .opora-card{background:var(--opora-surface);border:1px solid var(--opora-border);border-radius:var(--opora-radius-card);padding:16px 17px;margin:10px 0;color:var(--opora-text);box-shadow:var(--opora-shadow-card);overflow:hidden}
 .opora-card--soft{background:var(--opora-surface-soft);box-shadow:none}.opora-card--accent,.opora-card--success{background:var(--opora-accent-soft);box-shadow:none}.opora-card--info{background:var(--opora-info-soft);box-shadow:none}.opora-card--alert{background:var(--opora-danger-soft);box-shadow:none}.opora-card--warning{background:var(--opora-warning-soft);box-shadow:none}
-.opora-card--hero{min-height:150px;padding:20px;border-radius:var(--opora-radius-hero);background:linear-gradient(145deg,#fff,var(--opora-accent-soft));display:flex;flex-direction:column;justify-content:flex-end;box-shadow:0 10px 28px rgba(25,40,33,.07)}
-.opora-hero-image{position:relative;background-size:cover;background-repeat:no-repeat;isolation:isolate;color:#fff}.opora-hero-image::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(22,31,27,.06),rgba(22,31,27,.72))}.opora-hero-image--fallback{color:var(--opora-text);background:linear-gradient(145deg,var(--opora-accent-soft),var(--opora-surface-soft))}.opora-hero-image--fallback::before{display:none}
+.opora-card--hero{min-height:196px;padding:22px;border-radius:var(--opora-radius-hero);background:linear-gradient(135deg,#dcebe3 0%,#eef1e8 54%,#ddd9ca 100%);display:flex;flex-direction:column;justify-content:flex-end;box-shadow:0 10px 28px rgba(25,40,33,.07)}
+.opora-hero-image{position:relative;background-size:cover;background-repeat:no-repeat;isolation:isolate;color:#fff}.opora-hero-image::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(25,38,32,.68) 0%,rgba(25,38,32,.4) 48%,rgba(25,38,32,.08) 100%)}.opora-hero-image--fallback{color:var(--opora-text);background:radial-gradient(circle at 88% 20%,rgba(255,255,255,.75),transparent 30%),linear-gradient(135deg,#dcebe3 0%,#eef1e8 54%,#ddd9ca 100%)}.opora-hero-image--fallback::before{display:none}
+.opora-hero-value{font-size:clamp(54px,16vw,64px);line-height:.86;font-weight:760;letter-spacing:-.06em;margin:0 0 9px}.opora-hero-title{font-size:15px;font-weight:670;line-height:1.25;margin:0 0 12px}.opora-hero-copy{font-size:13px;line-height:1.35;margin:0;max-width:230px;color:inherit;opacity:.84}
 .opora-kicker,.opora-metric__label{color:var(--opora-text-secondary);font-size:12px;font-weight:580;line-height:1.3;margin:0 0 5px}.opora-value{font-size:clamp(52px,15vw,64px);line-height:.98;font-weight:760;letter-spacing:-.055em;margin:2px 0 7px}.opora-title{font-size:16px;font-weight:650;line-height:1.3;margin:0 0 4px}.opora-copy{color:var(--opora-text-secondary);font-size:14px;line-height:1.45;margin:0}
-.opora-metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.opora-metric{min-width:0;margin:0;padding:15px}.opora-metric__top{display:flex;align-items:center;justify-content:space-between;gap:8px}.opora-metric__icon{color:var(--opora-accent);font-size:18px}.opora-metric__value{font-size:28px;font-weight:720;line-height:1.1;overflow-wrap:anywhere}
+.opora-metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.opora-metric{min-width:0;min-height:90px;margin:0;padding:13px 14px;display:flex;flex-direction:column;justify-content:space-between}.opora-metric__top{display:flex;align-items:center;justify-content:space-between;gap:8px}.opora-metric__icon{color:var(--opora-accent);font-family:'Material Symbols Rounded';font-size:18px}.opora-metric__value{font-size:24px;font-weight:720;line-height:1.1;overflow-wrap:anywhere}
+.opora-home-header{margin:0 0 13px}.opora-home-brand{font-size:22px;font-weight:730;letter-spacing:-.025em;line-height:1.15;margin:0}.opora-home-greeting{font-size:14px;color:var(--opora-text-secondary);margin:3px 0 0}.st-key-home_content .opora-section-header{margin:21px 0 9px}.st-key-home_content .opora-section-header__title{font-size:18px}.opora-reason{padding:16px 17px}.opora-reason .opora-copy{font-size:15px;color:var(--opora-text);font-weight:560}.opora-reminder{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--opora-border)}.opora-reminder:last-child{border-bottom:0}.opora-reminder__time{font-size:13px;font-weight:680;color:var(--opora-accent)}.opora-reminder__title{font-size:14px;font-weight:570;overflow-wrap:anywhere}.st-key-home_actions div.stButton>button{text-align:left;justify-content:flex-start;min-height:64px;padding:11px 14px}.st-key-home_actions [data-testid="stIconMaterial"]{font-size:19px}.st-key-home_sos div.stButton>button{background:var(--opora-danger-soft);border-color:transparent}.st-key-home_person div.stButton>button{background:var(--opora-info-soft);border-color:transparent}.st-key-home_plan div.stButton>button{background:var(--opora-surface-soft);border-color:transparent}
 .opora-chip{display:inline-flex;align-items:center;max-width:100%;padding:3px 8px;border-radius:999px;background:var(--opora-surface-soft);color:var(--opora-text-secondary);font-size:11px;font-weight:620;line-height:1.35}.opora-chip--accent,.opora-chip--soon{background:var(--opora-accent-soft);color:var(--opora-accent)}.opora-chip--info{background:var(--opora-info-soft);color:var(--opora-info)}.opora-chip--demo{background:var(--opora-warning-soft);color:var(--opora-warning)}
 .opora-section-header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:28px 0 10px}.opora-section-header__title{font-size:20px;font-weight:680;line-height:1.25;margin:0}.opora-section-header__subtitle{color:var(--opora-text-secondary);font-size:13px;margin:3px 0 0}.opora-section-header__action{color:var(--opora-accent);font-size:13px;font-weight:620;white-space:nowrap}
 .opora-empty{text-align:center;padding:24px 18px}.opora-empty .opora-copy{max-width:290px;margin:4px auto 0}.opora-back-label{display:inline-flex;align-items:center;gap:3px}
@@ -173,9 +175,10 @@ def section_header(title, subtitle="", action="", *, render=True) -> str:
 
 def action_row(title, body, key, *, kind="secondary", disabled=False, icon=None):
     """Render one accessible native action, rather than a card plus separate CTA."""
-    prefix = f"{display_text(icon)}  " if icon else ""
-    label = f"{prefix}{display_text(title)}  ›" + (f"\n{display_text(body)}" if body else "")
-    return st.button(label, key=key, type=kind, disabled=disabled, use_container_width=True)
+    label = f"{display_text(title)}  ›" + (f"\n{display_text(body)}" if body else "")
+    kwargs = {"icon": icon} if icon else {}
+    return st.button(label, key=key, type=kind, disabled=disabled,
+                     use_container_width=True, **kwargs)
 
 
 def back_button(label="Назад", *, key="back", icon=":material/chevron_left:"):
@@ -215,15 +218,44 @@ def image_data_uri(path) -> str | None:
     return f"data:{mime};base64,{payload}"
 
 
-def hero_image(title, body="", image=None, *, position="center", kicker="", render=True) -> str:
+def hero_image(title, body="", image=None, *, position="center", kicker="", value=None, render=True) -> str:
     """Build a responsive image hero with gradient and a graceful local fallback."""
     uri = image_data_uri(image)
     safe_position = position if re.fullmatch(r"(?:left|center|right|top|bottom|\d{1,3}%)(?:\s+(?:left|center|right|top|bottom|\d{1,3}%))?", position or "") else "center"
     fallback = " opora-hero-image--fallback" if not uri else ""
     style = f' style="background-image:url(\'{uri}\');background-position:{safe_position}"' if uri else ""
     kick = f'<p class="opora-kicker">{_safe(kicker)}</p>' if kicker else ""
+    number = f'<p class="opora-hero-value">{_safe(value)}</p>' if value is not None else ""
     markup = (f'<div class="opora-card opora-card--hero opora-hero-image{fallback}"{style}>'
-              f'{kick}<p class="opora-title">{_safe(title)}</p><p class="opora-copy">{_safe(body)}</p></div>')
+              f'{kick}{number}<p class="opora-hero-title">{_safe(title)}</p>'
+              f'<p class="opora-hero-copy">{_safe(body)}</p></div>')
+    if render:
+        st.markdown(markup, unsafe_allow_html=True)
+    return markup
+
+
+def format_home_metric(value, *, sleep=False) -> str:
+    """Format a check-in value without exposing technical missing values."""
+    cleaned = display_text(value)
+    if not cleaned:
+        return "Не отмечен" if sleep else "Не отмечено"
+    try:
+        number = float(cleaned)
+    except (TypeError, ValueError):
+        return "Не отмечен" if sleep else "Не отмечено"
+    if not math.isfinite(number):
+        return "Не отмечен" if sleep else "Не отмечено"
+    return f"{number:g} / 10"
+
+
+def reminder_rows(items, *, render=True) -> str:
+    """Build compact, safely escaped home reminder rows from time/title pairs."""
+    rows = []
+    for reminder_time, title in items:
+        rows.append('<div class="opora-reminder">'
+                    f'<span class="opora-reminder__time">{_safe(reminder_time, "—")}</span>'
+                    f'<span class="opora-reminder__title">{_safe(title, "Напоминание")}</span></div>')
+    markup = f'<div class="opora-card opora-card--soft">{"".join(rows)}</div>'
     if render:
         st.markdown(markup, unsafe_allow_html=True)
     return markup

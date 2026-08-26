@@ -19,3 +19,12 @@ def weekly_data_message(checkin_count, sos_count):
     if checkin_count < 2 and sos_count == 0:
         return "Пока недостаточно данных для полноценного отчёта."
     return ""
+
+
+def demo_home_snapshot():
+    """Return a fresh, isolated set of presentation-only Home demo values."""
+    return {"days": 24, "last30": 27, "checkins_week": 6, "mood": 7, "stress": 4,
+            "craving": 2, "sleep": 7,
+            "reason": "Хочу вернуть здоровье и снова заниматься спортом.", "sos": 2,
+            "reminders": [("09:00", "Завтрак"), ("18:30", "Встреча группы"),
+                          ("21:00", "Вечерний check-in")]}
