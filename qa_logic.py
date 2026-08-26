@@ -28,3 +28,13 @@ def demo_home_snapshot():
             "reason": "Хочу вернуть здоровье и снова заниматься спортом.", "sos": 2,
             "reminders": [("09:00", "Завтрак"), ("18:30", "Встреча группы"),
                           ("21:00", "Вечерний check-in")]}
+
+
+def home_checkin_label(has_today_checkin):
+    """Return the single Home CTA label without coupling tests to Streamlit."""
+    return "Изменить состояние" if has_today_checkin else "Отметить состояние"
+
+
+def home_reminder_preview(reminders, limit=3):
+    """Keep Home a compact preview while preserving the source ordering."""
+    return list(reminders)[:limit]

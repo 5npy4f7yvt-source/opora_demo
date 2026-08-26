@@ -4,7 +4,8 @@ import inspect
 import pytest
 from icons import ICON_NAMES, icon
 from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, card,
-    _navigate, display_text, empty_state, hero_image, image_data_uri, metric_card, nav_row,
+    _navigate, display_text, empty_state, format_home_metric, hero_image, image_data_uri,
+    home_primary_action, home_support_action, metric_card, metric_grid, nav_row,
     resolve_route, screen_header, DESIGN_SYSTEM_CSS, MATERIAL_ICONS)
 
 def test_missing_values_are_human_friendly():
@@ -106,3 +107,21 @@ def test_assets_and_hero_fallback():
 def test_metric_html_escapes_and_never_raw_none():
     markup=metric_card('<Сон>',None,icon='moon',render=False)
     assert '&lt;Сон&gt;' in markup and 'None' not in markup and '<svg' in markup
+
+
+def test_home_has_exactly_four_metrics_including_sleep():
+    metrics = [metric_card(label, 'Не отмечено', icon_name, render=False) for label, icon_name in
+               [('Настроение', 'mood'), ('Стресс', 'bolt'), ('Тяга', 'favorite'), ('Сон', 'bedtime')]]
+    markup = metric_grid(*metrics, render=False)
+    assert markup.count('opora-metric">') == 4
+    assert all(label in markup for label in ('Настроение', 'Стресс', 'Тяга', 'Сон'))
+    assert 'None' not in markup and 'NaN' not in markup
+
+
+def test_home_sleep_format_and_scoped_actions():
+    assert format_home_metric(7.5, sleep=True) == '7 ч 30 мин'
+    assert format_home_metric(None, sleep=True) == 'Не отмечено'
+    assert home_primary_action('Отметить состояние', 'checkin', render=False)[1] == 'checkin'
+    sos = home_support_action('Мне сейчас тяжело', 'Быстрые шаги', 'sos',
+                              icon_name='shield', tone='coral', render=False)
+    assert sos[2:] == ('sos', 'coral')
