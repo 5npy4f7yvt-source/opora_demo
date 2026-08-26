@@ -72,6 +72,13 @@ class PostUsePersistenceTests(unittest.TestCase):
         self.assertEqual(len(load_periods(self.conn)), 1)
         self.assertFalse(load_periods(self.conn)[0]["is_active"])
 
+    def test_future_dates_are_rejected_without_changing_history(self):
+        before = load_periods(self.conn)
+        with self.assertRaises(ValueError):
+            self.record(datetime(2999, 1, 1, 12), date(2999, 1, 1))
+        self.assertEqual(load_periods(self.conn), before)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM use_episodes").fetchone()[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,7 @@ from human_support import (CONSENT_OPTIONS, cancel_history_item,
                            create_human_support_tables, list_history,
                            list_support_contacts, load_country, load_permissions,
                            save_consultation_request, save_country, save_permissions)
+from qa_logic import craving_support_level, weekly_data_message
 
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
@@ -220,6 +221,8 @@ def load_sobriety_start_date():
 
 
 def save_sobriety_start_date(start_date):
+    if start_date > date.today():
+        raise ValueError("Дата начала не может быть в будущем")
     with closing(get_conn()) as conn, conn:
         set_active_period(conn, start_date)
 
@@ -242,23 +245,31 @@ def sobriety_day_label(days):
 
 
 def save_checkin(mood, stress, craving, sleep, trigger_text, note):
+    """Save at most one regular check-in per calendar day.
+
+    Editing today's card updates it instead of silently inflating reports and
+    pattern evidence with duplicate rows.
+    """
     with closing(get_conn()) as conn, conn:
-        conn.execute(
-            """
-            INSERT INTO checkins
-            (created_at, mood, stress, craving, sleep, trigger_text, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                datetime.now().isoformat(timespec="seconds"),
-                mood,
-                stress,
-                craving,
-                sleep,
-                trigger_text.strip(),
-                note.strip(),
-            ),
-        )
+        today_prefix = date.today().isoformat()
+        existing = conn.execute(
+            "SELECT id FROM checkins WHERE substr(created_at, 1, 10)=? ORDER BY id DESC LIMIT 1",
+            (today_prefix,),
+        ).fetchone()
+        values = (mood, stress, craving, sleep, trigger_text.strip(), note.strip())
+        if existing:
+            conn.execute(
+                """UPDATE checkins SET mood=?, stress=?, craving=?, sleep=?,
+                   trigger_text=?, note=? WHERE id=?""", (*values, existing[0]))
+        else:
+            conn.execute(
+                """
+                INSERT INTO checkins
+                (created_at, mood, stress, craving, sleep, trigger_text, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (datetime.now().isoformat(timespec="seconds"), *values),
+            )
         recalculate_patterns(conn)
 
 
@@ -327,10 +338,12 @@ def complete_sos_entry(entry_id, actions, primary_action, craving_after,
     completed_at = completed_at or datetime.now()
     with closing(get_conn()) as conn, conn:
         row = conn.execute(
-            "SELECT created_at FROM sos_entries WHERE id = ?", (entry_id,)
+            "SELECT created_at, completed_at FROM sos_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if not row:
             raise ValueError("SOS episode does not exist")
+        if row[1] is not None:
+            return False
         started_at = datetime.fromisoformat(row[0])
         duration = max(int((completed_at - started_at).total_seconds()), 0)
         conn.execute(
@@ -342,6 +355,7 @@ def complete_sos_entry(entry_id, actions, primary_action, craving_after,
              completed_at.isoformat(timespec="seconds"), duration, entry_id),
         )
         recalculate_patterns(conn)
+        return True
 
 
 def load_completed_sos_entries():
@@ -373,6 +387,8 @@ def action_statistics(entries):
         except (json.JSONDecodeError, TypeError):
             actions = []
         for action in dict.fromkeys(actions):
+            if entry.get("craving_before") is None or entry.get("craving_after") is None:
+                continue
             item = grouped.setdefault(action, {"count": 0, "before": 0, "after": 0})
             item["count"] += 1
             item["before"] += entry["craving_before"]
@@ -1586,8 +1602,9 @@ def render_weekly():
     previous = build_weekly_summary(start - timedelta(days=7), start - timedelta(days=1))
     st.caption(f"{start.strftime('%d.%m.%Y')} — {end.strftime('%d.%m.%Y')}")
 
-    if current["checkin_count"] < 2 and current["sos_count"] == 0:
-        st.info("Пока недостаточно данных для полноценного отчёта.")
+    sparse_message = weekly_data_message(current["checkin_count"], current["sos_count"])
+    if sparse_message:
+        st.info(sparse_message)
 
     cols = st.columns(2)
     values = [
@@ -2179,6 +2196,12 @@ def set_setting(key, value):
                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
 
 
+def disable_demo_mode():
+    """Reset the persisted demo switch safely before Streamlit creates widgets."""
+    st.session_state.demo_toggle = False
+    set_setting("demo_mode", 0)
+
+
 def navigate(page):
     st.session_state.page = page
     st.rerun()
@@ -2232,7 +2255,8 @@ def render_home(demo=False):
     snap = demo_snapshot() if demo else None
     craving = snap["craving"] if snap else (int(latest["craving"]) if latest is not None else None)
     # At high current craving, support comes before progress; no prediction is made.
-    if craving is not None and craving >= 8:
+    support_level = craving_support_level(craving) if craving is not None else None
+    if support_level == "high":
         st.warning("Сейчас лучше не оставаться одному. Выбери ближайший безопасный шаг.")
         support_actions("home_high")
     start = load_sobriety_start_date()
@@ -2258,7 +2282,7 @@ def render_home(demo=False):
     else:
         card("Займёт меньше минуты", "Короткая отметка помогает заметить, что меняется.")
         with st.expander("Отметить состояние", expanded=False): render_checkin_form("today_checkin")
-    if craving is not None and 4 <= craving <= 7:
+    if support_level == "medium":
         st.info("Тяга сейчас заметна. Личный план и поддержка доступны прямо здесь.")
         support_actions("home_medium")
     st.subheader("Почему сегодня стоит продолжать")
@@ -2268,7 +2292,7 @@ def render_home(demo=False):
     else:
         empty_state("Добавь то, ради чего тебе важно продолжать", "Опора сможет бережно напоминать об этом в обычные дни.")
         if st.button("Добавить личную причину", use_container_width=True): navigate("plan")
-    if craving is None or craving < 8: support_actions("home_regular")
+    if support_level != "high": support_actions("home_regular")
     st.subheader("Сегодня")
     if snap: upcoming = snap["reminders"]
     else:
@@ -2374,13 +2398,17 @@ if get_setting("onboarding_complete") != "1":
 
 with st.sidebar:
     st.markdown("### Опора")
-    demo_mode=st.toggle("Demo mode",value=False,key="demo_toggle",help="Использует только фиктивный снимок данных и не меняет локальный профиль.")
+    if "demo_toggle" not in st.session_state:
+        st.session_state.demo_toggle = get_setting("demo_mode", "0") == "1"
+    demo_mode=st.toggle("Demo mode",key="demo_toggle",help="Использует только фиктивный снимок данных и не меняет локальный профиль.")
+    persisted_demo_mode = get_setting("demo_mode", "0") == "1"
+    if demo_mode != persisted_demo_mode:
+        set_setting("demo_mode", int(demo_mode))
     st.session_state.demo_mode=demo_mode
     if demo_mode:
         st.info("Фиктивный профиль для показа. Не смешивается с локальными данными.")
-        if st.button("Сбросить demo-данные",use_container_width=True):
-            st.session_state.demo_toggle=False
-            st.rerun()
+        st.button("Сбросить demo-данные", use_container_width=True,
+                  on_click=disable_demo_mode)
 
 main_pages={"home","progress","support","care","about"}
 if st.session_state.page in main_pages:

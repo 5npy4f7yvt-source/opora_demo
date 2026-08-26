@@ -69,6 +69,8 @@ def migrate_legacy_start(conn):
 
 def set_active_period(conn, start_date):
     """Update/create the active period while preserving every completed period."""
+    if start_date > date.today():
+        raise ValueError("sobriety start date cannot be in the future")
     value = start_date.isoformat()
     active = conn.execute(
         "SELECT id FROM sobriety_periods WHERE is_active=1"
@@ -95,6 +97,10 @@ def record_use_episode(conn, data, start_new_series=True, new_start_date=None):
     if isinstance(occurred_at, date) and not isinstance(occurred_at, datetime):
         occurred_at = datetime.combine(occurred_at, datetime.min.time())
     episode_day = occurred_at.date()
+    if episode_day > date.today():
+        raise ValueError("use episode cannot be in the future")
+    if new_start_date and new_start_date > date.today():
+        raise ValueError("new sobriety period cannot start in the future")
     active = conn.execute(
         "SELECT id, start_date FROM sobriety_periods WHERE is_active=1"
     ).fetchone()
