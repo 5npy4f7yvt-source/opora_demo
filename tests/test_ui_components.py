@@ -35,6 +35,7 @@ def test_navigation_callback_and_bottom_container_regression():
     assert "rerun" not in navigate_calls
 
     source = inspect.getsource(bottom_nav)
+    assert "with st.bottom:" in source
     tree = ast.parse(source)
     container = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
                      and isinstance(node.func, ast.Attribute) and node.func.attr == "container")
@@ -45,11 +46,31 @@ def test_navigation_callback_and_bottom_container_regression():
                   and isinstance(node.func, ast.Attribute) and node.func.attr == "button")
     assert "icon" in {kw.arg for kw in button.keywords}
 
-    assert '.st-key-bottom_nav [data-testid="stButton"]' in DESIGN_SYSTEM_CSS
-    assert 'flex:1 1 0!important' in DESIGN_SYSTEM_CSS
-    assert 'width:20%!important' in DESIGN_SYSTEM_CSS
+    horizontal_rule, child_rules = DESIGN_SYSTEM_CSS.split(
+        '.st-key-bottom_nav [data-testid="stHorizontalBlock"]', 1)[1].split('}', 1)
+    assert 'overflow:hidden' not in horizontal_rule.replace(' ', '')
+    assert 'width:100%!important' in horizontal_rule
+    assert 'max-width:100%!important' in horizontal_rule
+    assert 'display:flex!important' in horizontal_rule
+    assert 'flex-wrap:nowrap!important' in horizontal_rule
+    assert 'gap:0!important' in horizontal_rule
+
+    element_rule = child_rules.split(
+        '>[data-testid="stElementContainer"]', 1)[1].split('}', 1)[0]
+    assert 'flex:1 1 0!important' in element_rule
+    assert 'width:20%!important' in element_rule
+    assert 'max-width:20%!important' in element_rule
+    assert 'min-width:0!important' in element_rule
     assert '.st-key-bottom_nav [data-testid="stColumn"]' not in DESIGN_SYSTEM_CSS
+
     assert 'flex-direction:column!important' in DESIGN_SYSTEM_CSS
+    label_rule = DESIGN_SYSTEM_CSS.split(
+        '.st-key-bottom_nav button p', 1)[1].split('}', 1)[0]
+    assert 'display:block!important' in label_rule
+    assert 'visibility:visible!important' in label_rule
+    assert 'opacity:1!important' in label_rule
+    assert 'height:auto!important' in label_rule
+    assert 'overflow:visible!important' in label_rule
 
 def test_shared_material_icons_are_supported_by_streamlit():
     from streamlit.material_icon_names import ALL_MATERIAL_ICONS
