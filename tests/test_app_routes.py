@@ -1,3 +1,4 @@
+import ast
 import sqlite3
 from pathlib import Path
 
@@ -11,6 +12,16 @@ VISIBLE_SMOKE_ROUTES = (
     "medical_help", "post_use", "demo_settings",
 )
 APP_FILE = Path(__file__).resolve().parents[1] / "app.py"
+
+
+def test_home_source_contains_deployment_build_marker():
+    source = APP_FILE.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    render_home = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "render_home"
+    )
+    assert "UI BUILD: PR51-CHECK" in ast.get_source_segment(source, render_home)
 
 
 @pytest.mark.parametrize("route", VISIBLE_SMOKE_ROUTES)
