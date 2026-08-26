@@ -297,6 +297,69 @@ def load_checkins():
     return df
 
 
+def load_home_view_model(today=None):
+    """Load the real Home snapshot through one short-lived read connection."""
+    today = today or date.today()
+    with closing(get_conn()) as conn:
+        latest_row = conn.execute(
+            """SELECT created_at, mood, stress, craving, sleep
+               FROM checkins ORDER BY created_at DESC LIMIT 1"""
+        ).fetchone()
+        active = conn.execute(
+            "SELECT start_date FROM sobriety_periods WHERE is_active=1"
+        ).fetchone()
+        totals = (sobriety_metrics(conn) if active else
+                  {"current_days": None, "last_30_days": None})
+        reasons = conn.execute(
+            "SELECT id, reason FROM sobriety_reasons ORDER BY id"
+        ).fetchall()
+        reminder_rows = conn.execute(
+            """SELECT reminder_time, title FROM reminders
+               WHERE reminder_date=? AND done=0
+               ORDER BY reminder_date, reminder_time""",
+            (today.isoformat(),),
+        ).fetchall()
+    latest = None
+    if latest_row and datetime.fromisoformat(latest_row[0]).date() == today:
+        latest = dict(zip(("created_at", "mood", "stress", "craving", "sleep"), latest_row))
+    return {
+        "latest": latest,
+        "totals": totals,
+        "reason": daily_reason(reasons),
+        "reminders": [(str(item[0])[:5], item[1]) for item in reminder_rows[:3]],
+        "reminder_count": len(reminder_rows),
+    }
+
+
+def load_progress_view_model(today=None):
+    """Prepare Progress data once, without mutating derived pattern records."""
+    today = today or date.today()
+    week_start = pd.Timestamp(today) - pd.Timedelta(days=6)
+    with closing(get_conn()) as conn:
+        df = pd.read_sql_query(
+            "SELECT created_at, mood, stress, craving, sleep FROM checkins ORDER BY created_at",
+            conn,
+        )
+        active = conn.execute(
+            "SELECT 1 FROM sobriety_periods WHERE is_active=1 LIMIT 1"
+        ).fetchone()
+        totals = (sobriety_metrics(conn) if active else
+                  {"current_days": None, "last_30_days": None})
+        periods = load_periods(conn)
+        episode_times = [row[0] for row in conn.execute(
+            "SELECT occurred_at FROM use_episodes"
+        ).fetchall()]
+        patterns = load_patterns(conn)
+    if not df.empty:
+        df["created_at"] = pd.to_datetime(df["created_at"])
+    recent = df[df["created_at"] >= week_start] if not df.empty else df
+    averages = {key: (float(recent[key].mean()) if not recent.empty else None)
+                for key in ("mood", "stress", "craving", "sleep")}
+    return {"checkins": df, "totals": totals, "periods": periods,
+            "episode_times": episode_times, "patterns": patterns,
+            "averages": averages}
+
+
 def save_reminder(title, reminder_date, reminder_time, category):
     with closing(get_conn()) as conn, conn:
         conn.execute(
@@ -389,6 +452,7 @@ def load_completed_sos_entries():
 def delete_sos_entry(entry_id):
     with closing(get_conn()) as conn, conn:
         conn.execute("DELETE FROM sos_entries WHERE id = ?", (entry_id,))
+        recalculate_patterns(conn)
 
 
 def action_statistics(entries):
@@ -469,6 +533,16 @@ def build_weekly_summary(start, end):
             WHERE dates.day BETWEEN ? AND ? GROUP BY dates.day""",
             (start.isoformat(), end.isoformat()),
         ).fetchall()
+        sobriety_row = conn.execute(
+            "SELECT start_date FROM sobriety_periods WHERE is_active=1"
+        ).fetchone()
+        reflection_row = conn.execute(
+            "SELECT hardest, helped_most, next_week FROM weekly_reflections WHERE week_start=?",
+            (start.isoformat(),),
+        ).fetchone()
+        meals_row = conn.execute(
+            "SELECT desired_meals FROM nutrition_settings WHERE id=1"
+        ).fetchone()
     sos = [dict(zip(("created_at", "situation_text", "craving_before", "stress_before",
                     "actions_json", "primary_action", "craving_after", "completed_at", "comment"), row))
            for row in sos_rows]
@@ -481,9 +555,10 @@ def build_weekly_summary(start, end):
     actions = action_statistics(completed)
     averages = {key: (float(checkins[key].mean()) if not checkins.empty else None)
                 for key in ("mood", "stress", "craving", "sleep")}
-    sobriety_start = load_sobriety_start_date()
-    reflection = load_weekly_reflection(start)
-    desired_meals = load_settings(DB_FILE)["desired_meals"] or 3
+    sobriety_start = date.fromisoformat(sobriety_row[0]) if sobriety_row else None
+    reflection = dict(zip(("hardest", "helped_most", "next_week"),
+                          reflection_row or ("", "", "")))
+    desired_meals = (meals_row[0] if meals_row else None) or 3
     nutrition = {
         "regular_days": sum((row[1] or 0) >= desired_meals for row in nutrition_rows),
         "skipped_meals": sum(row[2] or 0 for row in nutrition_rows),
@@ -797,8 +872,7 @@ def render_personal_patterns(*,progress_family=False):
             "Опора ищет только простые повторения в локальных записях. Это не прогноз, "
             "не диагноз и не утверждение о причинах."
         )
-        with closing(get_conn()) as conn, conn:
-            recalculate_patterns(conn)
+        with closing(get_conn()) as conn:
             patterns = load_patterns(conn)
         confirmed = [item for item in patterns if item["status"] == "confirmed"]
         pending = [item for item in patterns if item["status"] == "pending"]
@@ -849,8 +923,7 @@ def render_personal_patterns(*,progress_family=False):
                     st.info("Хорошо. Вывод останется неподтверждённым, к нему можно вернуться позже.")
         return
 
-    with closing(get_conn()) as conn, conn:
-        recalculate_patterns(conn)
+    with closing(get_conn()) as conn:
         patterns=load_patterns(conn)
     confirmed=[item for item in patterns if item["status"]=="confirmed"]
     pending=[item for item in patterns if item["status"]=="pending"]
@@ -1622,16 +1695,15 @@ def render_weekly(demo=False):
     """Present the existing weekly calculations as a calm mobile report."""
     screen_header("Недельный отчёт", "Состояние и поддержка за выбранную неделю", back_route="progress")
     demo_data = build_demo_snapshot() if demo else None
-    all_checkins = (pd.DataFrame(demo_data.checkins) if demo else load_checkins())
-    if not all_checkins.empty:
-        all_checkins["created_at"] = pd.to_datetime(all_checkins["created_at"])
     if demo:
+        first_checkin = min(item["created_at"] for item in demo_data.checkins)
         first_sos = min(item["created_at"] for item in demo_data.sos_entries)
     else:
         with closing(get_conn()) as conn:
+            first_checkin = conn.execute("SELECT MIN(created_at) FROM checkins").fetchone()[0]
             first_sos = conn.execute("SELECT MIN(created_at) FROM sos_entries").fetchone()[0]
     candidates=[]
-    if not all_checkins.empty:candidates.append(all_checkins["created_at"].min().date())
+    if first_checkin:candidates.append(datetime.fromisoformat(first_checkin).date())
     if first_sos:candidates.append(datetime.fromisoformat(first_sos).date())
     max_offset=max(((date.today()-min(candidates)).days//7),0) if candidates else 0
     offset=st.selectbox("Период",range(max_offset+1),format_func=lambda value:(
@@ -1807,6 +1879,7 @@ def render_post_use():
                     "support_attempts": all_support, "comment": comment,
                     "next_actions": next_actions, "end_reason": reason,
                 }, new_series, new_date if new_series else None)
+                recalculate_patterns(conn)
             st.session_state.post_use_episode_id = episode_id
             st.session_state.post_use_step = "complete"
             st.rerun()
@@ -2215,22 +2288,16 @@ def render_home(demo=False):
         _home_header(greeting)
         # Demo is an isolated presentation snapshot; real mode only reads persisted rows.
         snap = demo_snapshot() if demo else None
-        df = pd.DataFrame() if demo else load_checkins()
-        latest = df.iloc[-1] if not df.empty and df.iloc[-1]["created_at"].date() == date.today() else None
-        values = snap or latest
+        home_data = None if demo else load_home_view_model()
+        values = snap or home_data["latest"]
         craving = int(values["craving"]) if values is not None else None
         support_level = craving_support_level(craving) if craving is not None else "regular"
 
         if snap:
             current_days, last_30 = snap["days"], snap["last30"]
         else:
-            start = load_sobriety_start_date()
-            if start:
-                with closing(get_conn()) as conn:
-                    progress = sobriety_metrics(conn)
-                current_days, last_30 = progress["current_days"], progress["last_30_days"]
-            else:
-                current_days = last_30 = None
+            current_days = home_data["totals"]["current_days"]
+            last_30 = home_data["totals"]["last_30_days"]
 
         if current_days is None:
             hero_image("Твой путь начинается с первого шага",
@@ -2264,7 +2331,7 @@ def render_home(demo=False):
         checkin_label = home_checkin_label(values is not None)
         home_primary_action(checkin_label, "checkin")
 
-        reason = snap["reason"] if snap else daily_reason(load_sobriety_reasons())
+        reason = snap["reason"] if snap else home_data["reason"]
         if reason:
             home_reason_card(f"«{str(reason).strip().rstrip('.')}».")
         else:
@@ -2280,11 +2347,8 @@ def render_home(demo=False):
             today_reminders = snap["reminders"]
             reminder_count = len(today_reminders)
         else:
-            reminders = load_reminders()
-            today = date.today().isoformat()
-            today_rows = reminders[(reminders["reminder_date"].astype(str) == today) & (reminders["done"] == 0)]
-            reminder_count = len(today_rows)
-            today_reminders = [(str(row.reminder_time)[:5], row.title) for row in today_rows.head(3).itertuples()]
+            reminder_count = home_data["reminder_count"]
+            today_reminders = home_data["reminders"]
         home_section_header("Сегодня", action="Все", action_route="reminders")
         if today_reminders:
             reminder_rows(home_reminder_preview(today_reminders), home=True)
@@ -2303,23 +2367,20 @@ def render_progress(demo=False):
             periods=snapshot.recovery_periods
             episode_times=[item["occurred_at"] for item in snapshot.use_episodes]
             patterns=snapshot.patterns
+            week_start=pd.Timestamp(snapshot.today)-pd.Timedelta(days=6)
+            recent=df[df.created_at>=week_start] if not df.empty else df
+            averages={key:(float(recent[key].mean()) if not recent.empty else None)
+                      for key in ('mood','stress','craving','sleep')}
         else:
-            df=load_checkins(); start=load_sobriety_start_date()
-            with closing(get_conn()) as conn:
-                totals=sobriety_metrics(conn) if start else {'current_days':None,'last_30_days':None}
-                periods=load_periods(conn)
-                episode_times=[row[0] for row in conn.execute("SELECT occurred_at FROM use_episodes").fetchall()]
-                recalculate_patterns(conn)
-                patterns=load_patterns(conn)
+            data=load_progress_view_model()
+            df=data["checkins"]; totals=data["totals"]; periods=data["periods"]
+            episode_times=data["episode_times"]; patterns=data["patterns"]
+            averages=data["averages"]
         progress_summary(totals['current_days'],totals['last_30_days'])
 
         with hub_section("Последние 30 дней",key="progress_last30"):
             progress_30_day_grid(progress_day_states(periods,episode_times))
 
-        week_start=pd.Timestamp.now().normalize()-pd.Timedelta(days=6)
-        recent=df[df.created_at>=week_start] if not df.empty else df
-        averages={key:(float(recent[key].mean()) if not recent.empty else None)
-                  for key in ('mood','stress','craving','sleep')}
         with hub_section("Эта неделя",key="progress_week"):
             progress_weekly_metrics(averages)
             progress_navigation_card("Недельный отчёт","Подробнее о состоянии за неделю","weekly",key="weekly_report")
