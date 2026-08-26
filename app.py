@@ -39,8 +39,9 @@ from human_support import (CONSENT_OPTIONS, cancel_history_item,
                            create_human_support_tables, list_history,
                            list_support_contacts, load_country, load_permissions,
                            save_consultation_request, save_country, save_permissions)
-from qa_logic import (craving_support_level, demo_home_snapshot, home_checkin_label,
+from qa_logic import (craving_support_level, home_checkin_label,
                       home_reminder_preview, progress_day_states, weekly_data_message)
+from demo_data import demo_snapshot as build_demo_snapshot, demo_weekly_summary
 
 APP_NAME = "Опора"
 DB_FILE = Path(os.environ.get("OPORA_DB_FILE", Path(__file__).resolve().with_name("opora.db")))
@@ -1617,12 +1618,18 @@ def render_nutrition():
                 st.success("Настройки сохранены локально.")
 
 
-def render_weekly():
+def render_weekly(demo=False):
     """Present the existing weekly calculations as a calm mobile report."""
     screen_header("Недельный отчёт", "Состояние и поддержка за выбранную неделю", back_route="progress")
-    all_checkins = load_checkins()
-    with closing(get_conn()) as conn:
-        first_sos = conn.execute("SELECT MIN(created_at) FROM sos_entries").fetchone()[0]
+    demo_data = build_demo_snapshot() if demo else None
+    all_checkins = (pd.DataFrame(demo_data.checkins) if demo else load_checkins())
+    if not all_checkins.empty:
+        all_checkins["created_at"] = pd.to_datetime(all_checkins["created_at"])
+    if demo:
+        first_sos = min(item["created_at"] for item in demo_data.sos_entries)
+    else:
+        with closing(get_conn()) as conn:
+            first_sos = conn.execute("SELECT MIN(created_at) FROM sos_entries").fetchone()[0]
     candidates=[]
     if not all_checkins.empty:candidates.append(all_checkins["created_at"].min().date())
     if first_sos:candidates.append(datetime.fromisoformat(first_sos).date())
@@ -1631,7 +1638,8 @@ def render_weekly():
         "Последние 7 дней" if value==0 else
         f"{week_period(value)[0].strftime('%d.%m.%Y')} — {week_period(value)[1].strftime('%d.%m.%Y')}"))
     start,end=week_period(offset)
-    current=build_weekly_summary(start,end)
+    current=(demo_weekly_summary(demo_data, start, end) if demo
+             else build_weekly_summary(start,end))
     st.caption(f"{start.strftime('%d.%m.%Y')} — {end.strftime('%d.%m.%Y')}")
 
     count=current["checkin_count"]
@@ -1661,7 +1669,7 @@ def render_weekly():
                            ("Субъективная энергия",energy)))
 
     section_header("Динамика")
-    if current["checkins"].empty:
+    if len(current["checkins"]) == 0:
         progress_report_summary("Нет данных","Добавляй отметки состояния, чтобы увидеть изменения.")
     else:
         triggers=current["frequent_triggers"]
@@ -1675,7 +1683,7 @@ def render_weekly():
         hardest=st.text_area("Что было самым сложным на этой неделе?",value=reflection["hardest"])
         helped=st.text_area("Что помогло тебе больше всего?",value=reflection["helped_most"])
         next_week=st.text_area("Что ты хочешь попробовать на следующей неделе?",value=reflection["next_week"])
-        if st.form_submit_button("Сохранить рефлексию",use_container_width=True):
+        if st.form_submit_button("Сохранить рефлексию",use_container_width=True, disabled=demo):
             save_weekly_reflection(start,hardest,helped,next_week)
             st.success("Рефлексия сохранена.")
     st.caption("Отчёт основан только на сохранённых данных. Он не ставит диагнозов и не прогнозирует срыв.")
@@ -2182,8 +2190,14 @@ def render_onboarding():
 
 
 def demo_snapshot():
-    """Keep the existing demo entry point while isolating its Home data."""
-    return demo_home_snapshot()
+    """Adapt the central demo provider to the unchanged Home presentation."""
+    snapshot = build_demo_snapshot()
+    latest = snapshot.checkins[-1]
+    return {"days": snapshot.current_days, "last30": snapshot.last_30_days,
+            "checkins_week": len(snapshot.checkins_between(snapshot.today-timedelta(days=6), snapshot.today)),
+            **{key: latest[key] for key in ("mood", "stress", "craving", "sleep")},
+            "reason": snapshot.profile["reason"], "sos": len(snapshot.sos_entries),
+            "reminders": snapshot.profile["reminders"]}
 
 
 def _home_header(greeting):
@@ -2282,13 +2296,21 @@ def render_home(demo=False):
 def render_progress(demo=False):
     with hub_screen("progress"):
         screen_header("Прогресс", "Твой путь складывается из каждого дня.")
-        df=load_checkins(); start=load_sobriety_start_date()
-        with closing(get_conn()) as conn:
-            totals=sobriety_metrics(conn) if start else {'current_days':None,'last_30_days':None}
-            periods=load_periods(conn)
-            episode_times=[row[0] for row in conn.execute("SELECT occurred_at FROM use_episodes").fetchall()]
-            recalculate_patterns(conn)
-            patterns=load_patterns(conn)
+        if demo:
+            snapshot=build_demo_snapshot()
+            df=pd.DataFrame(snapshot.checkins); df["created_at"]=pd.to_datetime(df["created_at"])
+            totals={"current_days":snapshot.current_days,"last_30_days":snapshot.last_30_days}
+            periods=snapshot.recovery_periods
+            episode_times=[item["occurred_at"] for item in snapshot.use_episodes]
+            patterns=snapshot.patterns
+        else:
+            df=load_checkins(); start=load_sobriety_start_date()
+            with closing(get_conn()) as conn:
+                totals=sobriety_metrics(conn) if start else {'current_days':None,'last_30_days':None}
+                periods=load_periods(conn)
+                episode_times=[row[0] for row in conn.execute("SELECT occurred_at FROM use_episodes").fetchall()]
+                recalculate_patterns(conn)
+                patterns=load_patterns(conn)
         progress_summary(totals['current_days'],totals['last_30_days'])
 
         with hub_section("Последние 30 дней",key="progress_last30"):
@@ -2328,16 +2350,31 @@ def render_statistics():
         metric_grid(metric_card("Настроение", f'{recent.mood.mean():.1f}/10', "smile", render=False), metric_card("Стресс", f'{recent.stress.mean():.1f}/10', "bolt", render=False))
 
 
-def render_achievements():
+def render_achievements(demo=False):
     screen_header("Достижения", "Без соревнования — только значимые шаги", back_route="progress")
-    start=load_sobriety_start_date(); days=sobriety_days(start) if start else 0; checks=len(load_checkins())
-    milestones=[("7 дней", "Неделя текущей серии", days>=7),("30 дней", "Месяц текущей серии",days>=30),("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
+    if demo:
+        milestones=build_demo_snapshot().achievements()
+    else:
+        start=load_sobriety_start_date(); days=sobriety_days(start) if start else 0; checks=len(load_checkins())
+        milestones=[("7 дней", "Неделя текущей серии", days>=7),("30 дней", "Месяц текущей серии",days>=30),("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
     progress_full_achievements(milestones)
 
 
-def render_patterns_page():
+def render_patterns_page(demo=False):
     screen_header("Личные закономерности", "Подтверждай только то, что узнаёшь в себе", back_route="progress")
-    render_personal_patterns(progress_family=True)
+    if demo:
+        patterns=build_demo_snapshot().patterns
+        progress_section_header("Я подтвердил")
+        for item in patterns:
+            if item["status"] == "confirmed":
+                progress_pattern_item(item, confirmed=True)
+        progress_section_header("Опора заметила")
+        for item in patterns:
+            if item["status"] == "pending":
+                progress_pattern_item(item)
+        st.caption("Это наблюдения по сохранённым данным, а не прогноз или диагноз.")
+    else:
+        render_personal_patterns(progress_family=True)
 
 
 def render_support_hub():
@@ -2439,7 +2476,7 @@ if get_setting("onboarding_complete") != "1":
 demo_mode=get_setting("demo_mode","0")=="1"; st.session_state.demo_mode=demo_mode
 routes={
  "home":lambda:render_home(demo_mode),"progress":lambda:render_progress(demo_mode),"support":render_support_hub,"care":render_care,"about":render_about,
- "checkin":render_checkin,"statistics":render_statistics,"weekly":render_weekly,"achievements":render_achievements,"patterns":render_patterns_page,
+ "checkin":render_checkin,"statistics":render_statistics,"weekly":lambda:render_weekly(demo_mode),"achievements":lambda:render_achievements(demo_mode),"patterns":lambda:render_patterns_page(demo_mode),
  "sos":render_sos,"plan":render_sobriety_plan,"profile":render_profile,"helps":render_helps,"nutrition":render_nutrition,"ai":render_ai_assistant,
  "human_help":render_human_help,"post_use":render_post_use,"find_help":render_find_help,"help_detail":render_help_detail,"saved_help":render_saved_help,
  "help_guide":render_help_guide,"medical_help":render_medical_help,"medical_detail":render_medical_detail,"medical_emergency":render_medical_emergency,
