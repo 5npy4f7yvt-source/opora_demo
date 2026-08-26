@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -12,7 +13,7 @@ import streamlit as st
 from ui_components import (
     MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, action_row, bottom_nav, card,
     empty_state, format_home_metric, hero_image, info_card, inject_design_system,
-    metric_card, metric_grid, nav_row, reminder_rows, resolve_route,
+    metric_card, metric_grid, nav_row, reminder_rows,
     screen_header, section_header,
 )
 
@@ -36,7 +37,7 @@ from human_support import (CONSENT_OPTIONS, cancel_history_item,
 from qa_logic import craving_support_level, demo_home_snapshot, weekly_data_message
 
 APP_NAME = "Опора"
-DB_FILE = Path(__file__).resolve().with_name("opora.db")
+DB_FILE = Path(os.environ.get("OPORA_DB_FILE", Path(__file__).resolve().with_name("opora.db")))
 
 st.set_page_config(
     page_title=f"{APP_NAME} — поддержка трезвости",
@@ -2208,9 +2209,8 @@ def disable_demo_mode():
 
 
 def navigate(page):
-    page = resolve_route(page, "home")
+    page = page if page in VISIBLE_ROUTES else "home"
     st.session_state.page = page
-    st.query_params["page"] = page
     st.rerun()
 
 
@@ -2471,9 +2471,7 @@ def render_bottom_navigation(active):
 init_db()
 inject_design_system()
 st.markdown('<div class="opora-screen" aria-label="Экран Опоры"></div>', unsafe_allow_html=True)
-query_page=st.query_params.get("page")
-st.session_state.page=resolve_route(query_page,st.session_state.get("page","home"))
-if query_page != st.session_state.page: st.query_params["page"]=st.session_state.page
+if st.session_state.get("page") not in VISIBLE_ROUTES:st.session_state.page="home"
 if get_setting("onboarding_complete") != "1":
     render_onboarding(); st.stop()
 
