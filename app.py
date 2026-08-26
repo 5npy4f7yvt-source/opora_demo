@@ -841,11 +841,7 @@ def render_personal_patterns():
 
 
 def render_profile():
-    if st.button("← Вернуться на главный экран"):
-        st.session_state.page = "home"
-        st.rerun()
-    st.header("🌱 Что Опора знает обо мне")
-    st.caption("Профиль восстановления")
+    screen_header("Профиль восстановления", "Что Опора знает обо мне", back_route="about")
     st.info(
         "Эта информация помогает Опоре лучше понимать, что важно именно для тебя. "
         "Заполняй только то, чем тебе комфортно делиться. Позже эти данные смогут "
@@ -1455,11 +1451,7 @@ def _metric_change(label, current, previous):
 
 
 def render_nutrition():
-    if st.button("← Вернуться на главный экран"):
-        st.session_state.page = "home"
-        st.rerun()
-    st.header("🍽️ Питание")
-    st.caption("Добровольный локальный дневник. Можно не заполнять его совсем.")
+    screen_header("Питание", "Добровольный локальный дневник", back_route="care")
     today = date.today()
     day = load_day(DB_FILE, today)
     settings = load_settings(DB_FILE)
@@ -1582,10 +1574,7 @@ def render_nutrition():
 
 
 def render_weekly():
-    if st.button("← Вернуться на главный экран"):
-        st.session_state.page = "home"
-        st.rerun()
-    st.header("📅 Моя неделя")
+    screen_header("Моя неделя", "Короткий обзор сохранённых отметок", back_route="progress")
     all_checkins = load_checkins()
     with closing(get_conn()) as conn:
         first_sos = conn.execute("SELECT MIN(created_at) FROM sos_entries").fetchone()[0]
@@ -2010,10 +1999,7 @@ def render_medical_emergency():
 
 
 def render_medical_help():
-    if st.button("← Вернуться в «Найти помощь»"):
-        st.session_state.page = "find_help"
-        st.rerun()
-    st.header("Медицинская помощь")
+    screen_header("Медицинская помощь", "Подходящие варианты рядом", back_route="support")
     st.write("Если тебе нужна медицинская помощь, здесь можно будет найти подходящее учреждение рядом.")
     _medical_emergency_button("medical_urgent_top")
 
@@ -2208,10 +2194,10 @@ def disable_demo_mode():
 
 
 def navigate(page):
+    """Change routes inside the widget interaction's single native rerun."""
     page = resolve_route(page, "home")
     st.session_state.page = page
     st.query_params["page"] = page
-    st.rerun()
 
 
 def render_checkin_form(key="checkin"):
@@ -2486,5 +2472,11 @@ routes={
  "help_guide":render_help_guide,"medical_help":render_medical_help,"medical_detail":render_medical_detail,"medical_emergency":render_medical_emergency,
  "settings":render_settings,"reminders":render_reminders,"motivation":render_motivation,"more":render_more,"demo_settings":render_demo_settings,
 }
-routes[st.session_state.page]()
-render_bottom_navigation(st.session_state.page)
+@st.fragment
+def render_router():
+    """Keep the stable application chrome mounted during ordinary route changes."""
+    routes[st.session_state.page]()
+    render_bottom_navigation(st.session_state.page)
+
+
+render_router()
