@@ -68,3 +68,22 @@ def test_asset_helper_missing_and_hero_fallback():
     markup = hero_image("Опора", image="missing.webp", render=False)
     assert "opora-hero-image--fallback" in markup
     assert "background-image" not in markup
+
+
+def test_home_metric_values_and_sleep_fallback_are_human_friendly():
+    from ui_components import format_home_metric
+
+    assert format_home_metric(7) == "7 / 10"
+    assert format_home_metric(None) == "Не отмечено"
+    assert format_home_metric(None, sleep=True) == "Не отмечен"
+    for raw in (None, math.nan, "NaT", "null"):
+        assert not any(token in format_home_metric(raw, sleep=True).lower()
+                       for token in ("none", "nan", "nat", "null"))
+
+
+def test_compact_reminders_escape_content():
+    from ui_components import reminder_rows
+
+    markup = reminder_rows([("09:00", "<Лекарство>")], render=False)
+    assert "09:00" in markup and "&lt;Лекарство&gt;" in markup
+    assert "opora-reminder" in markup

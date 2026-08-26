@@ -9,7 +9,10 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from ui_components import NAV_ITEMS, action_row, card, empty_state, inject_design_system
+from ui_components import (
+    NAV_ITEMS, action_row, card, empty_state, format_home_metric, hero_image,
+    inject_design_system, metric_card, metric_grid, reminder_rows, section_header,
+)
 
 from patterns import (confirmed_patterns_payload, create_patterns_table,
                       load_patterns, recalculate_patterns, set_pattern_status)
@@ -28,7 +31,7 @@ from human_support import (CONSENT_OPTIONS, cancel_history_item,
                            create_human_support_tables, list_history,
                            list_support_contacts, load_country, load_permissions,
                            save_consultation_request, save_country, save_permissions)
-from qa_logic import craving_support_level, weekly_data_message
+from qa_logic import craving_support_level, demo_home_snapshot, weekly_data_message
 
 APP_NAME = "Опора"
 DB_FILE = Path(__file__).resolve().with_name("opora.db")
@@ -2241,76 +2244,116 @@ def render_onboarding():
 
 
 def demo_snapshot():
-    return {"days": 24, "last30": 27, "checkins_week": 6, "mood": 7, "stress": 4,
-            "craving": 2, "reason": "вернуться в спорт", "sos": 2,
-            "reminders": ["09:00 · Завтрак", "18:30 · Встреча группы", "21:00 · Вечерний check-in"]}
+    """Keep the existing demo entry point while isolating its Home data."""
+    return demo_home_snapshot()
+
+
+def _home_header(greeting):
+    st.markdown(
+        f'<header class="opora-home-header"><p class="opora-home-brand">Опора</p>'
+        f'<p class="opora-home-greeting">{greeting}</p></header>',
+        unsafe_allow_html=True,
+    )
 
 
 def render_home(demo=False):
-    now = datetime.now().hour
-    greeting = "Доброе утро" if now < 12 else ("Добрый день" if now < 18 else "Добрый вечер")
-    st.title("Опора"); st.caption(greeting)
-    df = load_checkins()
-    latest = df.iloc[-1] if not df.empty and df.iloc[-1]["created_at"].date() == date.today() else None
+    hour = datetime.now().hour
+    greeting = "Доброе утро" if hour < 12 else ("Добрый день" if hour < 18 else "Добрый вечер")
+    _home_header(greeting)
+
+    # Demo is an isolated presentation snapshot; real mode only reads persisted rows.
     snap = demo_snapshot() if demo else None
-    craving = snap["craving"] if snap else (int(latest["craving"]) if latest is not None else None)
-    # At high current craving, support comes before progress; no prediction is made.
-    support_level = craving_support_level(craving) if craving is not None else None
-    if support_level == "high":
-        st.warning("Сейчас лучше не оставаться одному. Выбери ближайший безопасный шаг.")
-        support_actions("home_high")
-    start = load_sobriety_start_date()
+    df = pd.DataFrame() if demo else load_checkins()
+    latest = df.iloc[-1] if not df.empty and df.iloc[-1]["created_at"].date() == date.today() else None
+    values = snap or latest
+    craving = int(values["craving"]) if values is not None else None
+    support_level = craving_support_level(craving) if craving is not None else "regular"
+
     if snap:
-        card("дня в текущей серии", "27 из последних 30 дней без употребления", "24", hero=True)
-    elif start:
-        with closing(get_conn()) as conn: metrics = sobriety_metrics(conn)
-        extra = f"{metrics['last_30_days']} из последних 30 дней без употребления" if metrics["previous_days"] is not None else "Твой путь — больше, чем одно число"
-        card("текущая серия", extra, sobriety_day_label(metrics["current_days"]).replace(" трезвости", ""), hero=True)
+        current_days, last_30 = snap["days"], snap["last30"]
     else:
-        card("Твой прогресс", "Можно указать дату сейчас или вернуться к этому позже.", hero=True)
-        with st.expander("Указать дату начала трезвости"):
+        start = load_sobriety_start_date()
+        if start:
+            with closing(get_conn()) as conn:
+                progress = sobriety_metrics(conn)
+            current_days, last_30 = progress["current_days"], progress["last_30_days"]
+        else:
+            current_days = last_30 = None
+
+    if current_days is None:
+        hero_image("Твой путь начинается с первого шага",
+                   "Укажи дату начала, когда будешь готов.", image="home_progress.webp")
+        with st.expander("Указать дату начала"):
             with st.form("home_start_date"):
                 started = st.date_input("Дата начала", max_value=date.today())
                 if st.form_submit_button("Сохранить дату", use_container_width=True):
                     save_sobriety_start_date(started); st.rerun()
-    st.subheader("Сегодня")
-    if snap or latest is not None:
-        values = snap or latest
-        cols = st.columns(3)
-        for col, label, value in zip(cols, ("Настроение", "Стресс", "Тяга"),
-                                     (values["mood"], values["stress"], values["craving"])):
-            col.metric(label, int(value))
-        with st.expander("Изменить"):
-            render_checkin_form("edit_today_checkin")
     else:
-        card("Займёт меньше минуты", "Короткая отметка помогает заметить, что меняется.")
-        with st.expander("Отметить состояние", expanded=False): render_checkin_form("today_checkin")
-    if support_level == "medium":
-        st.info("Тяга сейчас заметна. Личный план и поддержка доступны прямо здесь.")
-        support_actions("home_medium")
-    st.subheader("Почему я продолжаю")
-    reasons = load_sobriety_reasons()
-    reason = snap["reason"] if snap else daily_reason(reasons)
-    if reason: card(f"Ты писал, что хочешь {reason.rstrip('.')}.", "Сегодня достаточно сделать ещё один небольшой шаг.")
+        hero_image("дня в текущей серии", f"{last_30} из последних 30 дней без употребления",
+                   image="home_progress.webp", position="center", value=current_days)
+
+    section_header("Как ты сегодня?")
+    mood = values["mood"] if values is not None else None
+    stress = values["stress"] if values is not None else None
+    sleep = values["sleep"] if values is not None else None
+    metric_grid(
+        metric_card("Настроение", format_home_metric(mood), "mood", surface="accent", render=False),
+        metric_card("Стресс", format_home_metric(stress), "bolt", surface="warning", render=False),
+        metric_card("Тяга", format_home_metric(craving), "favorite", surface="alert" if support_level == "high" else "soft", render=False),
+        metric_card("Сон", format_home_metric(sleep, sleep=True), "bedtime", surface="info", render=False),
+    )
+    checkin_label = "Изменить состояние" if values is not None else "Отметить состояние"
+    if st.button(checkin_label, key="home_checkin_cta",
+                 type="secondary" if values is not None else "primary", use_container_width=True):
+        st.session_state.home_checkin_open = not st.session_state.get("home_checkin_open", False)
+    if st.session_state.get("home_checkin_open", False):
+        render_checkin_form("home_today_checkin")
+
+    section_header("Почему сегодня стоит продолжать")
+    reason = snap["reason"] if snap else daily_reason(load_sobriety_reasons())
+    if reason:
+        card("", f"«{str(reason).strip().rstrip('.')}».", surface="accent")
     else:
-        empty_state("Добавь то, ради чего тебе важно продолжать", "Опора сможет бережно напоминать об этом в обычные дни.")
-        if st.button("Добавить личную причину", use_container_width=True): navigate("plan")
-    if support_level != "high": support_actions("home_regular")
-    st.subheader("Сегодня")
-    if snap: upcoming = snap["reminders"]
+        card("", "Добавь то, ради чего хочешь продолжать.", surface="accent")
+        if st.button("Добавить причину", key="home_add_reason", use_container_width=True):
+            navigate("plan")
+
+    section_header("Поддержка")
+    with st.container(key="home_actions"):
+        # The established >=8 threshold only changes ordering/emphasis, never predicts risk.
+        if support_level == "high":
+            if action_row("Мне сейчас тяжело", "Быстрые шаги, чтобы пережить этот момент.",
+                          "home_sos", kind="primary", icon=":material/favorite:"):
+                navigate("sos")
+        if action_row("Поговорить с человеком", "Связаться с человеком, которому доверяешь.",
+                      "home_person", icon=":material/support_agent:"):
+            navigate("human_help")
+        if support_level != "high":
+            if action_row("Мне сейчас тяжело", "Быстрые шаги, чтобы пережить этот момент.",
+                          "home_sos", icon=":material/favorite:"):
+                navigate("sos")
+        if action_row("Мой план", "Что помогает мне сохранять устойчивость.",
+                      "home_plan", icon=":material/checklist:"):
+            navigate("plan")
+
+    if snap:
+        today_reminders = snap["reminders"]
+        reminder_count = len(today_reminders)
     else:
-        reminders = load_reminders(); today = str(date.today())
-        upcoming = [f"{r.reminder_time} · {r.title}" for r in reminders.itertuples() if str(r.reminder_date)==today and not r.done][:3]
-    if upcoming:
-        for item in upcoming[:3]: st.markdown(f"**{item}**")
-    else: empty_state("День пока свободен", "Добавь только те напоминания, которые действительно поддерживают тебя.")
-    if st.button("Все напоминания", use_container_width=True): navigate("care")
-
-
-def support_actions(key):
-    if st.button("Мне сейчас тяжело", key=f"sos_{key}", type="primary", use_container_width=True): navigate("sos")
-    if st.button("Поговорить с человеком", key=f"person_{key}", use_container_width=True): navigate("human_help")
-
+        reminders = load_reminders()
+        today = date.today().isoformat()
+        today_rows = reminders[(reminders["reminder_date"].astype(str) == today) & (reminders["done"] == 0)]
+        reminder_count = len(today_rows)
+        today_reminders = [(str(row.reminder_time)[:5], row.title) for row in today_rows.head(3).itertuples()]
+    section_header("Сегодня", action="Все" if reminder_count > 3 else "")
+    if today_reminders:
+        reminder_rows(today_reminders[:3])
+    else:
+        card("Сегодня пока ничего не запланировано", "Можно добавить одно поддерживающее действие.", surface="soft")
+    if reminder_count > 3 and st.button("Все", key="home_all_reminders"):
+        navigate("care")
+    elif reminder_count == 0 and st.button("Добавить напоминание", key="home_add_reminder"):
+        navigate("care")
 
 def render_progress(demo=False):
     st.header("Прогресс")
