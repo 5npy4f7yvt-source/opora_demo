@@ -4,6 +4,18 @@ import html
 import streamlit as st
 
 
+# Streamlit 1.62 renders these local Material Symbols without an external icon
+# service. Keeping the navigation contract in one data structure also makes it
+# straightforward to validate without depending on Streamlit's generated DOM.
+NAV_ITEMS = (
+    ("Главная", "home", ":material/home:"),
+    ("Прогресс", "progress", ":material/monitoring:"),
+    ("Помощь", "support", ":material/favorite:"),
+    ("Забота", "care", ":material/spa:"),
+    ("Я", "about", ":material/person:"),
+)
+
+
 def display_text(value, empty=""):
     """Return user-facing text without ever leaking Python's ``None``."""
     return empty if value is None else str(value)
@@ -13,12 +25,15 @@ def inject_design_system():
     st.markdown("""
     <style>
     :root{--app:#F6F5F1;--card:#FFF;--ink:#202522;--muted:#737B76;
-      --accent:#326B58;--soft:#E7F0EB;--line:#E6E3DC;--sos:#C95E55;--sossoft:#F8E9E7}
+      --accent:#326B58;--soft:#E7F0EB;--line:#E6E3DC;--sos:#C95E55;--sossoft:#F8E9E7;
+      --opora-accent:var(--accent);--opora-muted:var(--muted);--opora-nav-bg:rgba(255,255,255,.98);
+      --opora-border:var(--line);--opora-active-soft:var(--soft)}
     html,body,[class*="css"]{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)}
     html,body,.stApp,[data-testid="stAppViewContainer"]{background:#E9E7E2!important}
     [data-testid="stAppViewContainer"]>.main{width:410px;max-width:420px;min-height:100vh;
       margin:0 auto;background:var(--app);border-radius:30px;box-shadow:0 12px 40px rgba(32,37,34,.09);overflow:hidden}
-    .block-container{width:100%!important;max-width:420px!important;min-height:100vh;padding:22px 18px 112px!important}
+    .block-container{width:100%!important;max-width:420px!important;min-height:100vh;
+      padding:22px 18px calc(85px + env(safe-area-inset-bottom, 0px))!important}
     [data-testid="stSidebar"],[data-testid="collapsedControl"],[data-testid="stHeader"],
     [data-testid="stToolbar"],#MainMenu,footer,[data-testid="stDecoration"]{display:none!important}
     h1{font-size:30px!important;line-height:1.12!important;margin:0 0 4px!important;letter-spacing:-.035em}
@@ -37,17 +52,41 @@ def inject_design_system():
     div.stButton>button[kind="primary"],.stFormSubmitButton>button[kind="primary"]{background:var(--accent);color:#fff;border-color:var(--accent);text-align:center}
     div.stButton>button:hover{border-color:var(--accent);color:var(--accent)}
     div.stButton>button:focus-visible{outline:3px solid rgba(50,107,88,.28);outline-offset:2px}
-    .st-key-bottom_nav{position:fixed!important;z-index:999;bottom:0;left:50%;transform:translateX(-50%);
-      width:410px;max-width:420px;background:rgba(255,255,255,.96);border-top:1px solid var(--line);
-      padding:7px 9px 9px;backdrop-filter:blur(10px)}
-    .st-key-bottom_nav [data-testid="stHorizontalBlock"]{gap:2px}.st-key-bottom_nav div.stButton>button{
-      min-height:55px;border:0;background:transparent;padding:4px 1px;font-size:11px;text-align:center;color:var(--muted)}
-    .st-key-bottom_nav div.stButton>button[kind="primary"]{color:var(--accent);background:var(--soft)}
+    .st-key-bottom_nav{position:fixed!important;z-index:9999;bottom:0;left:50%;right:auto;
+      transform:translateX(-50%);width:min(420px,100vw);max-width:420px;box-sizing:border-box;
+      min-height:calc(62px + env(safe-area-inset-bottom, 0px));background:var(--opora-nav-bg);
+      border-top:1px solid var(--opora-border);padding:5px 8px max(5px,env(safe-area-inset-bottom, 0px));
+      -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+    .st-key-bottom_nav [data-testid="stVerticalBlock"]{display:flex!important;flex-direction:row!important;
+      flex-wrap:nowrap!important;align-items:stretch!important;justify-content:space-between!important;gap:2px!important}
+    .st-key-bottom_nav [data-testid="stButton"]{flex:1 1 20%!important;min-width:0!important;
+      max-width:20%!important;box-sizing:border-box!important}
+    .st-key-bottom_nav div.stButton>button{display:flex!important;flex-direction:column!important;
+      align-items:center!important;justify-content:center!important;gap:2px!important;width:100%!important;
+      min-width:0!important;min-height:51px!important;border:0!important;border-radius:12px!important;
+      background:transparent!important;padding:3px 1px!important;font-size:11px!important;line-height:1.1!important;
+      font-weight:600!important;text-align:center!important;color:var(--opora-muted)!important;
+      white-space:nowrap!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+    .st-key-bottom_nav div.stButton>button [data-testid="stIconMaterial"]{font-size:20px!important;
+      width:20px!important;height:20px!important;line-height:20px!important;margin:0!important}
+    .st-key-bottom_nav div.stButton>button[kind="primary"]{color:var(--opora-accent)!important;
+      background:var(--opora-active-soft)!important}
+    .st-key-bottom_nav div.stButton>button:hover{color:var(--opora-accent)!important;
+      background:var(--opora-active-soft)!important;border:0!important}
+    .st-key-bottom_nav div.stButton>button:active{color:var(--opora-accent)!important;
+      background:var(--opora-active-soft)!important;transform:scale(.97)}
+    .st-key-bottom_nav div.stButton>button:focus{color:var(--opora-muted)!important}
+    .st-key-bottom_nav div.stButton>button[kind="primary"]:focus,
+    .st-key-bottom_nav div.stButton>button[kind="primary"]:active{color:var(--opora-accent)!important}
+    .st-key-bottom_nav div.stButton>button:focus-visible{outline:2px solid var(--opora-accent)!important;
+      outline-offset:-2px!important;color:var(--opora-accent)!important}
     [data-testid="stVerticalBlock"]{gap:.55rem} [data-testid="stExpander"]{border-color:var(--line);border-radius:15px;background:#fff}
     [data-testid="stMetric"]{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px}
     @media(max-width:600px){html,body,.stApp,[data-testid="stAppViewContainer"]{background:var(--app)!important}
-      [data-testid="stAppViewContainer"]>.main{width:100%;max-width:none;margin:0;border-radius:0;box-shadow:none}
-      .block-container{max-width:none!important;padding:18px 16px 108px!important}.st-key-bottom_nav{width:100%;max-width:none}}
+      [data-testid="stAppViewContainer"]>.main{width:100%;max-width:none;margin:0;border-radius:0;box-shadow:none;overflow:visible}
+      .block-container{max-width:none!important;padding:18px 16px calc(85px + env(safe-area-inset-bottom, 0px))!important}
+      .st-key-bottom_nav{left:0!important;right:0!important;bottom:0!important;width:100%!important;
+        max-width:none!important;transform:none!important}}
     @media(max-width:340px){.block-container{padding-left:13px!important;padding-right:13px!important}
       .st-key-bottom_nav div.stButton>button{font-size:10px}.opora-value{font-size:52px}}
     </style>""", unsafe_allow_html=True)

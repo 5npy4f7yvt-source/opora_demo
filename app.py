@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from ui_components import action_row, card, empty_state, inject_design_system
+from ui_components import NAV_ITEMS, action_row, card, empty_state, inject_design_system
 
 from patterns import (confirmed_patterns_payload, create_patterns_table,
                       load_patterns, recalculate_patterns, set_pattern_status)
@@ -2409,12 +2409,10 @@ def render_demo_settings():
 
 
 def render_bottom_navigation(active):
-    items = [("⌂\nСегодня", "home"), ("▥\nПрогресс", "progress"),
-             ("♡\nПомощь", "support"), ("○\nЗабота", "care"), ("⌾\nЯ", "about")]
     with st.container(key="bottom_nav"):
-        cols = st.columns(5)
-        for col, (label, page) in zip(cols, items):
-            if col.button(label, key=f"nav_{page}", type="primary" if active == page else "secondary"):
+        for label, page, icon in NAV_ITEMS:
+            if st.button(label, key=f"nav_{page}", icon=icon,
+                         type="primary" if active == page else "secondary"):
                 navigate(page)
 
 
