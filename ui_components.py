@@ -171,8 +171,8 @@ def image_data_uri(path):
 
 def hero_image(title,body='',image=None,*,position='center',kicker='',value=None,home=False,render=True):
     uri=image_data_uri(image)
-    overlay=('linear-gradient(90deg,rgba(24,35,30,.72) 0%,rgba(24,35,30,.40) 48%,'
-             'rgba(24,35,30,.05) 100%)' if home else
+    overlay=('linear-gradient(90deg,rgba(20,32,27,.70) 0%,rgba(20,32,27,.45) 42%,'
+             'rgba(20,32,27,.12) 72%,rgba(20,32,27,.02) 100%)' if home else
              'linear-gradient(90deg,rgba(25,38,32,.65),rgba(25,38,32,.05))')
     style=f"background-image:{overlay},url('{uri}');background-position:{_safe(position)}" if uri else ''
     classes='opora-hero'+(' opora-hero--home' if home else '')+(' opora-hero--fallback' if not uri else '')
