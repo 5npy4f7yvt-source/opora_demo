@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from ui_components import action_row, card, display_text, empty_state, inject_design_system
+from ui_components import action_row, card, empty_state, inject_design_system
 
 from patterns import (confirmed_patterns_payload, create_patterns_table,
                       load_patterns, recalculate_patterns, set_pattern_status)
@@ -780,7 +780,7 @@ def get_confirmed_patterns_context():
 def render_personal_patterns():
     st.subheader("Мои закономерности")
     st.caption(
-        "«Опора» ищет только простые повторения в локальных записях. Это не прогноз, "
+        "Опора ищет только простые повторения в локальных записях. Это не прогноз, "
         "не диагноз и не утверждение о причинах."
     )
     with closing(get_conn()) as conn, conn:
@@ -794,9 +794,9 @@ def render_personal_patterns():
         st.caption("Пока нет подтверждённых закономерностей.")
     for item in confirmed:
         with st.container(border=True):
-            st.write(display_text(item.get("text"), "Пока ничего нет"))
-            with st.expander("Почему «Опора» это заметила?"):
-                st.write(display_text(item.get("evidence", {}).get("explanation"), "Пока нет пояснения"))
+            st.write(item["text"])
+            with st.expander("Почему Опора это заметила?"):
+                st.write(item["evidence"]["explanation"])
                 st.caption(f"Основано на записях: {item['record_count']}")
             confirm_delete = st.checkbox(
                 "Подтверждаю удаление вывода",
@@ -808,19 +808,19 @@ def render_personal_patterns():
                 st.success("Закономерность удалена. Исходные check-in и SOS-записи сохранены.")
                 st.rerun()
 
-    st.markdown("#### «Опора» заметила")
+    st.markdown("#### Опора заметила")
     if not pending:
         st.info(
-            "«Опора» пока собирает информацию. Со временем здесь могут появиться "
+            "Опора пока собирает информацию. Со временем здесь могут появиться "
             "персональные закономерности."
         )
     for item in pending:
         with st.container(border=True):
             st.markdown("**Я заметил кое-что**")
-            st.write(display_text(item.get("text"), "Пока ничего нет"))
+            st.write(item["text"])
             st.write("Похоже ли это на твою ситуацию?")
-            with st.expander("Почему «Опора» это заметила?"):
-                st.write(display_text(item.get("evidence", {}).get("explanation"), "Пока нет пояснения"))
+            with st.expander("Почему Опора это заметила?"):
+                st.write(item["evidence"]["explanation"])
                 st.caption(f"Основано на записях: {item['record_count']}")
             yes, no, unsure = st.columns(3)
             if yes.button("Да, похоже", key=f"pattern_yes_{item['id']}",
@@ -836,11 +836,13 @@ def render_personal_patterns():
 
 
 def render_profile():
-    back_button("about", "Я", "profile")
-    st.header("Что «Опора» знает обо мне")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("🌱 Что Опора знает обо мне")
     st.caption("Профиль восстановления")
     st.info(
-        "Эта информация помогает приложению «Опора» лучше понимать, что важно именно для тебя. "
+        "Эта информация помогает Опоре лучше понимать, что важно именно для тебя. "
         "Заполняй только то, чем тебе комфортно делиться. Позже эти данные смогут "
         "использоваться для персонализированной поддержки."
     )
@@ -952,7 +954,7 @@ def render_profile():
 
     profile = load_recovery_profile()
     with st.expander("Мой обычный режим · редактировать"):
-        st.caption("Необязательные ориентиры. «Опора» не делает медицинских выводов из этих данных.")
+        st.caption("Необязательные ориентиры. Опора не делает медицинских выводов из этих данных.")
         with st.form("routine_form"):
             bedtime = st.text_input("Обычное время сна", profile["bedtime"], placeholder="Например, 23:30")
             wake_time = st.text_input("Обычное время пробуждения", profile["wake_time"], placeholder="Например, 07:30")
@@ -1014,12 +1016,14 @@ def render_profile():
 
 
 def render_ai_assistant():
-    back_button("about", "Я", "ai")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
 
     st.caption("Скоро")
     st.header("Персональный помощник")
     st.write(
-        "В полной версии «Опора» сможет учитывать твоё состояние, цели, триггеры "
+        "В полной версии Опора сможет учитывать твоё состояние, цели, триггеры "
         "и то, что помогало раньше, чтобы предлагать более персональную поддержку."
     )
 
@@ -1091,9 +1095,11 @@ def render_ai_assistant():
 
 
 def render_human_help():
-    back_button("support", "Помощь", "human")
-    st.header("Поговорить с человеком")
-    st.caption("Выбери тот способ поддержки, который сейчас проще.")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("🤝 Поговорить с человеком")
+    st.caption("DEMO · данные остаются только в локальной SQLite-базе")
     if st.button("🆘 Мне нужна срочная помощь", key="human_urgent_top",
                  use_container_width=True, type="primary"):
         st.session_state.page = "medical_emergency"
@@ -1168,7 +1174,7 @@ def render_human_help():
         for item in history:
             with st.container(border=True):
                 st.markdown(f"**{item['type']}** · {item['status']}")
-                st.caption(display_text(item.get("created_at"), "Дата не указана").replace("T", " "))
+                st.caption(item["created_at"].replace("T", " "))
                 st.write(item["comment"] or "Без комментария")
                 if item["status"] != "отменено" and st.button("Отменить", key=f"cancel_history_{item['id']}"):
                     with closing(get_conn()) as conn, conn: cancel_history_item(conn, item["id"])
@@ -1180,9 +1186,11 @@ def render_human_help():
 
 
 def render_sobriety_plan():
-    back_button("care", "Забота", "plan")
-    st.header("Мой план трезвости")
-    st.caption("Составь его в спокойный момент, чтобы нужные шаги были под рукой.")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("🛡️ Мой план трезвости")
+    st.write("Составьте его в спокойный момент, чтобы нужные шаги были под рукой.")
     saved = load_sobriety_plan()
     if not saved:
         st.info("Создайте свой план заранее, чтобы он был под рукой в сложный момент")
@@ -1260,16 +1268,18 @@ def render_sobriety_plan():
 
 
 def render_sos():
-    back_button("support", "Помощь", "sos")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
 
-    st.header("Я рядом.")
-    st.caption("Сейчас главное — пройти ближайшие несколько минут. Не нужно решать всё сразу.")
-    if st.button("Поговорить с человеком", key="sos_human_help",
+    st.header("Мне сейчас тяжело")
+    st.write("Сейчас важно не оставаться с этим в одиночку. Давай сосредоточимся на ближайших 10 минутах.")
+    if st.button("🤝 Поговорить с человеком", key="sos_human_help",
                  type="primary", use_container_width=True):
         st.session_state.page = "human_help"
         st.rerun()
     st.caption("Варианты в этом разделе: мой человек поддержки → консультант → горячая линия → профессиональная помощь.")
-    if st.button("Найти медицинскую помощь", key="sos_medical", use_container_width=True):
+    if st.button("🏥 Найти медицинскую помощь", key="sos_medical", use_container_width=True):
         st.session_state.medical_from_sos = True
         st.session_state.page = "medical_help"
         st.rerun()
@@ -1287,7 +1297,7 @@ def render_sos():
         st.session_state.page = "plan"
         st.rerun()
 
-    st.subheader("Безопасный шаг прямо сейчас")
+    st.subheader("Что сделать прямо сейчас")
     for index, action in enumerate([
         "Перейти в безопасное место", "Убрать доступ к веществам", "Выпить воды",
         "Сделать 10 медленных вдохов и выдохов", "Написать или позвонить человеку поддержки",
@@ -1305,12 +1315,10 @@ def render_sos():
     else:
         st.info("Добавьте контакт в профиле восстановления или на вкладке «Помощь».")
 
-    st.subheader("Спокойное дыхание")
-    st.markdown("""<div class="breathing-grid">
-      <div class="breathing-step"><strong>4 секунды</strong><span>Вдох</span></div>
-      <div class="breathing-step"><strong>2 секунды</strong><span>Пауза</span></div>
-      <div class="breathing-step"><strong>6 секунд</strong><span>Выдох</span></div>
-    </div>""", unsafe_allow_html=True)
+    st.subheader("Дыхание")
+    columns = st.columns(3)
+    for column, label, value in zip(columns, ["Вдох", "Задержка", "Выдох"], ["4 секунды", "2 секунды", "6 секунд"]):
+        column.metric(label, value)
 
     active_id = st.session_state.get("active_sos_id")
     if not active_id:
@@ -1372,7 +1380,7 @@ def render_sos_followup(entry_id):
         st.error("Тяга остаётся очень сильной. Свяжись с человеком поддержки, консультантом или специалистом. "
                  "При непосредственной угрозе жизни, передозировке или опасном состоянии обратись в экстренную службу.")
     else:
-        st.success("Похоже, сейчас стало немного легче. Сохраним, что помогло, чтобы в будущем «Опора» могла учитывать это.")
+        st.success("Похоже, сейчас стало немного легче. Сохраним, что помогло, чтобы в будущем Опора могла учитывать это.")
 
     if st.button("Сохранить завершённый эпизод", type="primary", use_container_width=True):
         if not action_choices:
@@ -1390,8 +1398,10 @@ def render_sos_followup(entry_id):
 
 
 def render_helps():
-    back_button("progress", "Прогресс", "helps")
-    st.header("Что мне помогает")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("💚 Что мне помогает")
     entries = load_completed_sos_entries()
     stats = action_statistics(entries)
     if not stats:
@@ -1440,8 +1450,10 @@ def _metric_change(label, current, previous):
 
 
 def render_nutrition():
-    back_button("care", "Забота", "nutrition")
-    st.header("Питание")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("🍽️ Питание")
     st.caption("Добровольный локальный дневник. Можно не заполнять его совсем.")
     today = date.today()
     day = load_day(DB_FILE, today)
@@ -1505,7 +1517,7 @@ def render_nutrition():
                      "бутерброд + овощи", "простой домашний ужин"]:
             st.write(f"• {idea}")
         st.caption("Это универсальные идеи, а не лечебная диета.")
-        st.info("**AI-помощник по питанию — скоро**\n\nВ полной версии «Опора» сможет помогать составлять простое меню с учётом твоих предпочтений, режима и бюджета.")
+        st.info("**AI-помощник по питанию — скоро**\n\nВ полной версии Опора сможет помогать составлять простое меню с учётом твоих предпочтений, режима и бюджета.")
         st.markdown("**Будущие возможности:**")
         for example in ["Что быстро приготовить?", "Что купить на неделю?",
                         "Составь простой завтрак.", "Что можно приготовить из продуктов дома?",
@@ -1565,8 +1577,10 @@ def render_nutrition():
 
 
 def render_weekly():
-    back_button("progress", "Прогресс", "weekly")
-    st.header("Моя неделя")
+    if st.button("← Вернуться на главный экран"):
+        st.session_state.page = "home"
+        st.rerun()
+    st.header("📅 Моя неделя")
     all_checkins = load_checkins()
     with closing(get_conn()) as conn:
         first_sos = conn.execute("SELECT MIN(created_at) FROM sos_entries").fetchone()[0]
@@ -1731,7 +1745,7 @@ def render_emergency_block():
     st.error("Нужна срочная помощь. Вызови местную экстренную службу прямо сейчас.")
     st.write(
         "Позови человека рядом и, если это безопасно, не оставайся один. "
-        "Сообщи экстренной службе, что произошло. «Опора» не ставит диагнозов."
+        "Сообщи экстренной службе, что произошло. Опора не ставит диагнозов."
     )
     st.markdown("**Единый экстренный номер во многих странах Европы и в России: 112.**")
     st.link_button("Позвонить 112", "tel:112", use_container_width=True)
@@ -1764,8 +1778,8 @@ def optional_scale(label, key):
 
 
 def render_post_use():
-    if st.button("← Помощь", key="back_post_use"):
-        st.session_state.page = "support"
+    if st.button("← Вернуться", key="post_use_back"):
+        st.session_state.page = "home"
         st.session_state.post_use_step = "safety"
         st.rerun()
     st.header("Я употребил")
@@ -1795,7 +1809,7 @@ def render_post_use():
             st.rerun()
     elif step == "details":
         st.info(
-            "Хорошо, что ты открыл приложение «Опора». Один эпизод не стирает всю работу, которую ты уже "
+            "Хорошо, что ты открыл Опору. Один эпизод не стирает всю работу, которую ты уже "
             "проделал. Давай разберёмся, что произошло и что можно сделать дальше."
         )
         triggers = ["конфликт", "одиночество", "стресс", "сильная тяга",
@@ -1891,7 +1905,8 @@ def go_to_help(page="find_help"):
 
 
 def render_help_guide():
-    back_button("find_help", "Помощь", "help_guide")
+    if st.button("← Найти помощь"):
+        go_to_help()
     st.header("Не знаю, какой вариант мне нужен")
     sections = {
         "Реабилитация": "Долгосрочная программа восстановления, часто с проживанием.",
@@ -1907,7 +1922,8 @@ def render_help_guide():
 
 
 def render_saved_help():
-    back_button("find_help", "Помощь", "saved_help")
+    if st.button("← Найти помощь"):
+        go_to_help()
     st.header("Мои варианты помощи")
     with closing(get_conn()) as conn:
         items = list_saved(conn)
@@ -1915,7 +1931,7 @@ def render_saved_help():
         st.info("Здесь появятся сохранённые варианты.")
     for item in items:
         with st.container(border=True):
-            st.subheader(display_text(item.get("name"), "Вариант помощи"))
+            st.subheader(item["name"])
             st.caption(f'{item["help_type"]} · {item["city"]}')
             st.warning(DEMO_NOTICE)
             note = st.text_input("Личная заметка", item["note"],
@@ -1933,14 +1949,15 @@ def render_saved_help():
 
 
 def render_help_detail():
-    back_button("find_help", "К каталогу", "help_detail")
+    if st.button("← К каталогу"):
+        go_to_help()
     with closing(get_conn()) as conn:
         item = get_organization(conn, st.session_state.get("help_organization_id"))
         saved_ids = {row["id"] for row in list_saved(conn)}
     if not item:
         st.error("Организация не найдена.")
         return
-    st.header(display_text(item.get("name"), "Вариант помощи"))
+    st.header(item["name"])
     st.warning(DEMO_NOTICE)
     for label, value in [("Тип помощи", item["help_type"]),
                          ("Город / адрес", f'{item["city"]} / {item["address"]}'),
@@ -1948,7 +1965,7 @@ def render_help_detail():
                          ("Кому может подойти", item["suitable_for"]),
                          ("Стоимость", item["cost"] or "не указано")]:
         st.markdown(f"**{label}**")
-        st.write(display_text(value, "Пока ничего нет"))
+        st.write(value)
     st.markdown("**Дополнительно**")
     st.write("Круглосуточно: " + ("да" if item["round_the_clock"] else "нет"))
     st.write("Анонимное обращение: " + ("да" if item["anonymous"] else "не указано"))
@@ -1980,13 +1997,17 @@ def _medical_emergency_button(key):
 
 
 def render_medical_emergency():
-    back_button("medical_help", "Медицинская помощь", "medical_emergency")
+    if st.button("← Вернуться к медицинской помощи"):
+        st.session_state.page = "medical_help"
+        st.rerun()
     st.header("Экстренная помощь")
     render_emergency_block()
 
 
 def render_medical_help():
-    back_button("find_help", "Помощь", "medical_help")
+    if st.button("← Вернуться в «Найти помощь»"):
+        st.session_state.page = "find_help"
+        st.rerun()
     st.header("Медицинская помощь")
     st.write("Если тебе нужна медицинская помощь, здесь можно будет найти подходящее учреждение рядом.")
     _medical_emergency_button("medical_urgent_top")
@@ -2042,7 +2063,7 @@ def render_medical_help():
         st.info("По выбранным DEMO-фильтрам вариантов нет. Измени город или параметры поиска.")
     for item in items:
         with st.container(border=True):
-            st.subheader(display_text(item.get("name"), "Медицинская организация"))
+            st.subheader(item["name"])
             st.warning(MEDICAL_DEMO_NOTICE)
             st.write(f'{item["help_type"]} · {item["city"]}, {item["address"]}')
             st.write(f'{item["schedule"]} · {item["formats"]} · {item["distance"]}')
@@ -2052,20 +2073,21 @@ def render_medical_help():
 
 
 def render_medical_detail():
-    back_button("medical_help", "Медицинская помощь", "medical_detail")
+    if st.button("← К медицинской помощи"):
+        st.session_state.page = "medical_help"; st.rerun()
     _medical_emergency_button("medical_detail_urgent")
     with closing(get_conn()) as conn:
         item = get_organization(conn, st.session_state.get("medical_organization_id"))
         saved_ids = {row["id"] for row in list_saved(conn)}
     if not item or not item.get("is_medical_catalog"):
         st.error("DEMO-учреждение не найдено."); return
-    st.header(display_text(item.get("name"), "Медицинская организация")); st.warning(MEDICAL_DEMO_NOTICE)
+    st.header(item["name"]); st.warning(MEDICAL_DEMO_NOTICE)
     fields = [("Тип помощи", item["help_type"]), ("Адрес", f'{item["city"]}, {item["address"]}'),
               ("Режим работы", item["schedule"]), ("Формат", item["formats"]),
               ("Описание", item["description"]), ("Стоимость", item["cost"]),
               ("Контакты", f'{item["phone"]} · {item["website"]}')]
     for label, value in fields:
-        st.markdown(f"**{label}**"); st.write(display_text(value, "Пока ничего нет"))
+        st.markdown(f"**{label}**"); st.write(value)
     st.caption("Все контакты тестовые; внешние действия в DEMO не выполняются.")
     cols = st.columns(2)
     for index, label in enumerate(["Позвонить", "Построить маршрут", "Открыть сайт"]):
@@ -2080,8 +2102,9 @@ def render_medical_detail():
 
 
 def render_find_help():
-    back_button("support", "Помощь", "find_help")
-    st.header("Найти помощь")
+    if st.button("← Вернуться на главный экран"):
+        go_to_help("home")
+    st.header("🤝 Найти помощь")
     st.write("Иногда поддержки приложения недостаточно. Здесь можно будет найти подходящий вариант профессиональной помощи.")
     st.info("Если чувствуешь, что нужна дополнительная поддержка, можно посмотреть доступные варианты.")
     st.warning("Каталог демонстрационный и не заменяет экстренную помощь. " + DEMO_NOTICE)
@@ -2122,7 +2145,7 @@ def render_find_help():
             st.info("По выбранным фильтрам демо-вариантов нет.")
         for item in items:
             with st.container(border=True):
-                st.subheader(display_text(item.get("name"), "Вариант помощи"))
+                st.subheader(item["name"])
                 st.write(f'{item["city"]} · {item["formats"]} · {item["cost"]}')
                 st.warning(DEMO_NOTICE)
                 if st.button("Открыть карточку", key=f'open_org_{item["id"]}', use_container_width=True):
@@ -2156,7 +2179,7 @@ def render_next_day_checkin(episode_id):
                     "wellbeing": wellbeing, "mood": mood, "stress": stress,
                     "craving": craving, "needs_help": needs_help,
                 })
-            st.success("Check-in сохранён. «Опора» не делает медицинских заключений по этим ответам.")
+            st.success("Check-in сохранён. Опора не делает медицинских заключений по этим ответам.")
             st.rerun()
 
 
@@ -2184,12 +2207,6 @@ def navigate(page):
     st.rerun()
 
 
-def back_button(destination="home", label="Назад", key="default"):
-    """Render the same lightweight back affordance on every detail page."""
-    if st.button(f"← {label}", key=f"back_{key}"):
-        navigate(destination)
-
-
 def render_checkin_form(key="checkin"):
     with st.form(key):
         mood = st.slider("Настроение", 0, 10, 5)
@@ -2207,7 +2224,7 @@ def render_checkin_form(key="checkin"):
 def render_onboarding():
     step = st.session_state.get("onboarding_step", 0)
     slides = [
-        ("«Опора» рядом в обычные и сложные дни", "Спокойное пространство для ежедневного восстановления."),
+        ("Опора рядом в обычные и сложные дни", "Спокойное пространство для ежедневного восстановления."),
         ("Отмечай состояние — чтобы лучше понимать себя", "Короткий check-in занимает меньше минуты."),
         ("Если станет тяжело — помощь всегда будет рядом", "План, люди поддержки и безопасные следующие шаги доступны без поиска."),
     ]
@@ -2276,7 +2293,7 @@ def render_home(demo=False):
     reason = snap["reason"] if snap else daily_reason(reasons)
     if reason: card(f"Ты писал, что хочешь {reason.rstrip('.')}.", "Сегодня достаточно сделать ещё один небольшой шаг.")
     else:
-        empty_state("Добавь то, ради чего тебе важно продолжать", "«Опора» сможет бережно напоминать об этом в обычные дни.")
+        empty_state("Добавь то, ради чего тебе важно продолжать", "Опора сможет бережно напоминать об этом в обычные дни.")
         if st.button("Добавить личную причину", use_container_width=True): navigate("plan")
     if support_level != "high": support_actions("home_regular")
     st.subheader("Сегодня")
@@ -2359,30 +2376,27 @@ def render_care():
 
 
 def render_about():
-    st.header("Я"); st.caption("Всё важное о твоём восстановлении — в одном месте.")
+    st.header("Я"); st.caption("Мой профиль восстановления")
     plan=load_sobriety_plan() or {"triggers":[],"helpful_actions":[],"contacts":[]}
     summaries=[("Мои цели",len(load_profile_items("goals"))), ("Мои причины",len(load_sobriety_reasons())),
                ("Мои триггеры",len(plan["triggers"])), ("Мне помогает",len(plan["helpful_actions"])),
                ("Мои люди",len(plan["contacts"]))]
     st.subheader("Моё восстановление")
     for i,(title,count) in enumerate(summaries):
-        summary = "Пока пусто" if count == 0 else f"Добавлено: {count}"
-        if action_row(title, summary, f"profile_card_{i}"): navigate("profile")
-    st.subheader("Поддержка")
-    if action_row("Настройки поддержки", "Как мне лучше помогать", "support_settings"):
-        navigate("profile")
-    st.subheader("Конфиденциальность и AI")
-    if action_row("Персональный помощник · Скоро", "Demo-диалог без подключения AI", "ai_dialog"):
-        navigate("ai")
-    with st.expander("Приватность и локальные данные"):
-        st.caption("Данные demo-версии хранятся локально. AI не подключён, и информация ему не отправляется.")
+        if action_row(title, str(count), f"profile_card_{i}"): navigate("profile")
+    with st.expander("Мои настройки поддержки"):
+        st.write("Все настройки необязательны и могут заполняться постепенно.")
+    card("Персональный помощник", "Опора сможет учитывать то, что помогает именно тебе, твои цели и состояние.", badge="Скоро")
+    if st.button("Посмотреть demo-диалог", use_container_width=True): navigate("ai")
+    with st.expander("Приватность"):
+        st.write("Данные этой demo-версии хранятся локально. AI сейчас не подключён, и данные не отправляются AI. Данные профиля можно удалить в редакторе профиля. Будущие внешние функции потребуют отдельного согласия.")
     st.subheader("Демо")
     if action_row("Режим демонстрации", "Настройки фиктивных данных", "demo_settings_row"):
         navigate("demo_settings")
 
 
 def render_demo_settings():
-    back_button("about", "Я", "demo_settings")
+    if st.button("← Назад", key="demo_back"): navigate("about")
     st.header("Настройки демо")
     st.subheader("Режим демонстрации")
     enabled = st.toggle("Demo mode", value=st.session_state.get("demo_mode", False),
@@ -2395,8 +2409,8 @@ def render_demo_settings():
 
 
 def render_bottom_navigation(active):
-    items = [("⌂\nСегодня", "home"), ("▤\nПрогресс", "progress"),
-             ("♡\nПомощь", "support"), ("◯\nЗабота", "care"), ("◎\nЯ", "about")]
+    items = [("⌂\nСегодня", "home"), ("▥\nПрогресс", "progress"),
+             ("♡\nПомощь", "support"), ("○\nЗабота", "care"), ("⌾\nЯ", "about")]
     with st.container(key="bottom_nav"):
         cols = st.columns(5)
         for col, (label, page) in zip(cols, items):
