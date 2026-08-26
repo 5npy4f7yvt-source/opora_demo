@@ -252,20 +252,22 @@ def test_progress_family_cards_keep_complete_missing_values_and_real_states():
 
 def test_progress_controls_and_css_are_strictly_scoped():
     assert progress_navigation_card('Все достижения','Этапы','achievements',key='test',render=False)[2]=='achievements'
+    assert "key=f'progress_nav_{key}'" in inspect.getsource(progress_navigation_card)
     assert 'opora-progress-summary' in progress_summary(None,None,render=False)
-    assert '[class*="st-key-progress_"]' in DESIGN_SYSTEM_CSS
+    assert '[class*="st-key-progress_nav_"]' in DESIGN_SYSTEM_CSS
+    assert '[class*="st-key-progress_"]' not in DESIGN_SYSTEM_CSS
+    assert '[class*="st-key-progress_nav_"]{width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important}' in DESIGN_SYSTEM_CSS
     progress_css=DESIGN_SYSTEM_CSS.split('/* Progress presentation',1)[1].split(
         '/* Home visual rhythm',1)[0]
     assert 'width:100%!important' in progress_css and 'min-width:0!important' in progress_css
     assert '100vw' not in progress_css and 'margin:-' not in progress_css
     assert '[data-testid="stButton"]' not in progress_css
     assert '.st-key-main_progress_screen>div>[data-testid="stVerticalBlock"]{gap:0!important;row-gap:0!important}' not in progress_css
-    assert '.st-key-progress_last30_section' in progress_css
+    assert '.st-key-progress_last30_section' not in progress_css
     assert 'margin:20px 0 0!important' not in progress_css
-    assert '.st-key-progress_patterns_section{width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important}' in progress_css
     for key in ('progress_last30_section','progress_week_section',
                 'progress_achievements_section','progress_patterns_section'):
-        assert f'.st-key-{key}>[data-testid="stVerticalBlock"]' not in progress_css
+        assert key not in progress_css
     assert 'margin-top:2px!important' not in progress_css
     assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0!important' not in progress_css
     markup=progress_section_header('Достижения',render=False)
@@ -277,13 +279,24 @@ def test_progress_controls_and_css_are_strictly_scoped():
     assert 'padding:0!important' in progress_css
 
 
-def test_main_progress_uses_named_sections_without_changing_shared_heading():
+def test_main_progress_uses_flat_explicit_spacing_without_changing_shared_heading():
     import app
     source=inspect.getsource(app.render_progress)
     for key in ('progress_last30_section','progress_week_section',
                 'progress_achievements_section','progress_patterns_section'):
-        assert f'key="{key}",\n            gap=8,' in source
-    assert 'key="main_progress_screen",\n        gap=10,' in source
+        assert key not in source
+    assert 'key="main_progress_screen",\n        gap=None,' in source
+    assert 'st.space(12)' in source
+    assert 'st.space(8)' in source
+    assert source.count('st.space(12)') == 4
+    assert source.count('st.space(8)') == 7
+    assert 'progress_navigation_card("Недельный отчёт"' in source
+    weekly_nav=source.index('progress_navigation_card("Недельный отчёт"')
+    achievements_nav=source.index('progress_navigation_card("Все достижения"')
+    assert weekly_nav < source.index('st.space(12)',weekly_nav) < source.index(
+        'progress_section_header("Достижения")')
+    assert achievements_nav < source.index('st.space(12)',achievements_nav) < source.index(
+        'progress_section_header("Личные закономерности")')
     assert 'progress_section_header(' in source
     shared=inspect.getsource(section_header)
     assert 'opora-section-header' in shared
