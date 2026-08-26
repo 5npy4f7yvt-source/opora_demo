@@ -2361,8 +2361,8 @@ def render_progress(demo=False):
     section_header("Подробнее")
     nav_row("Статистика", "График сохранённых состояний", "statistics", icon_name="chart")
     nav_row("Еженедельный отчёт", "Короткий обзор недели", "weekly", icon_name="calendar")
-    nav_row("Достижения", "Значимые этапы пути", "achievements", icon_name="sparkles")
-    nav_row("Мои закономерности", "Подтверждённые личные наблюдения", "patterns", icon_name="bolt")
+    nav_row("Достижения", "Значимые этапы пути", "achievements", icon_name="trophy")
+    nav_row("Мои закономерности", "Подтверждённые личные наблюдения", "patterns", icon_name="insights")
 
 
 def render_statistics():
@@ -2392,8 +2392,8 @@ def render_support_hub():
     screen_header("Помощь", "Выбери поддержку, которая нужна сейчас")
     nav_row("Поговорить с человеком", "Мои люди поддержки и консультация", "human_help", icon_name="phone", tone="blue")
     nav_row("Найти лечение", "Демо-каталог программ и специалистов", "find_help", icon_name="heart")
-    nav_row("Медицинская помощь рядом", "Демо-карта и каталог", "medical_help", icon_name="map-pin")
-    nav_row("Мои люди поддержки", "Сохранённые контакты", "human_help", icon_name="user")
+    nav_row("Медицинская помощь рядом", "Демо-карта и каталог", "medical_help", icon_name="hospital")
+    nav_row("Мои люди поддержки", "Сохранённые контакты", "human_help", icon_name="group")
     section_header("Если прямо сейчас тяжело")
     nav_row("SOS", "Короткие безопасные шаги", "sos", icon_name="shield", tone="coral")
     nav_row("Я употребил", "Поддержка без стыда и обнуления прогресса", "post_use", icon_name="heart", tone="coral")
@@ -2401,8 +2401,8 @@ def render_support_hub():
 
 def render_care():
     screen_header("Забота", "Небольшие действия для повседневной опоры")
-    nav_row("Питание", "Вода и приёмы пищи сегодня", "nutrition", icon_name="utensils")
-    nav_row("Мой план", "Действия, триггеры и люди", "plan", icon_name="shield")
+    nav_row("Питание", "Вода и приёмы пищи сегодня", "nutrition", icon_name="restaurant")
+    nav_row("Мой план", "Действия, триггеры и люди", "plan", icon_name="checklist")
     nav_row("Личные причины", "То, ради чего важно продолжать", "profile", icon_name="heart")
     nav_row("Напоминания", "Планы внутри приложения", "reminders", icon_name="bell")
     nav_row("Мотивация дня", "Одна короткая мысль", "motivation", icon_name="sparkles")
@@ -2432,10 +2432,10 @@ def render_motivation():
 def render_about():
     screen_header("Я", "Профиль восстановления и настройки")
     nav_row("Профиль восстановления", "Цели, причины и личная поддержка", "profile", icon_name="user")
-    nav_row("Мои достижения", "Значимые этапы пути", "achievements", icon_name="sparkles")
+    nav_row("Мои достижения", "Значимые этапы пути", "achievements", icon_name="trophy")
     nav_row("Настройки", "Приватность, данные и приложение", "settings", icon_name="settings")
-    nav_row("Ещё", "Экспорт, импорт и поддержка", "more", icon_name="download")
-    nav_row("Демо / презентация", "Изолированные фиктивные данные", "demo_settings", icon_name="settings")
+    nav_row("Ещё", "Экспорт, импорт и поддержка", "more", icon_name="apps")
+    nav_row("Демо / презентация", "Изолированные фиктивные данные", "demo_settings", icon_name="science")
 
 
 def render_settings():
@@ -2467,7 +2467,7 @@ def render_demo_settings():
     enabled=st.toggle("Demo mode",value=st.session_state.get("demo_mode",False),key="demo_settings_toggle")
     if enabled != (get_setting("demo_mode","0")=="1"):
         set_setting("demo_mode",int(enabled)); st.session_state.demo_mode=enabled
-    if st.button("Сбросить демо-данные",use_container_width=True): disable_demo_mode(); st.rerun()
+    if st.button("Сбросить демо-данные",key="danger_reset_demo",use_container_width=True): disable_demo_mode(); st.rerun()
 
 
 def render_bottom_navigation(active):

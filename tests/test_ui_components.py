@@ -5,7 +5,7 @@ import pytest
 from icons import ICON_NAMES, icon
 from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, card,
     _navigate, display_text, empty_state, hero_image, image_data_uri, metric_card, nav_row,
-    resolve_route, screen_header)
+    resolve_route, screen_header, DESIGN_SYSTEM_CSS, MATERIAL_ICONS)
 
 def test_missing_values_are_human_friendly():
     assert display_text(None)=='' and display_text(math.nan)==''
@@ -44,6 +44,20 @@ def test_navigation_callback_and_bottom_container_regression():
     button = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Attribute) and node.func.attr == "button")
     assert "icon" in {kw.arg for kw in button.keywords}
+
+    assert '.st-key-bottom_nav [data-testid="stButton"]' in DESIGN_SYSTEM_CSS
+    assert 'flex:1 1 0!important' in DESIGN_SYSTEM_CSS
+    assert 'width:20%!important' in DESIGN_SYSTEM_CSS
+    assert '.st-key-bottom_nav [data-testid="stColumn"]' not in DESIGN_SYSTEM_CSS
+    assert 'flex-direction:column!important' in DESIGN_SYSTEM_CSS
+
+def test_shared_material_icons_are_supported_by_streamlit():
+    from streamlit.material_icon_names import ALL_MATERIAL_ICONS
+
+    selected = {value.removeprefix(":material/").removesuffix(":")
+                for value in MATERIAL_ICONS.values()}
+    assert selected <= ALL_MATERIAL_ICONS
+
 
 def test_svg_registry_output():
     required={'home','chart','heart','leaf','user','chevron-right','chevron-left','calendar','moon','smile','bolt','shield','phone','map-pin','utensils','bell','settings','download','upload','message','sparkles','check','plus'}
