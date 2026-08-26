@@ -9,6 +9,8 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from ui_components import card, empty_state, inject_design_system
+
 from patterns import (confirmed_patterns_payload, create_patterns_table,
                       load_patterns, recalculate_patterns, set_pattern_status)
 from relapse import (create_post_use_tables, load_periods, migrate_legacy_start,
@@ -178,6 +180,11 @@ def init_db():
                 helped_most TEXT NOT NULL DEFAULT '',
                 next_week TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY, value TEXT NOT NULL
             )
         """)
         create_patterns_table(conn)
@@ -997,9 +1004,8 @@ def render_ai_assistant():
         st.session_state.page = "home"
         st.rerun()
 
-    st.caption("ПЕРСОНАЛЬНАЯ ПОДДЕРЖКА · СКОРО")
-    st.header("✨ Персональный AI-помощник")
-    st.info("Будет доступно в полной версии")
+    st.caption("Скоро")
+    st.header("Персональный помощник")
     st.write(
         "В полной версии Опора сможет учитывать твоё состояние, цели, триггеры "
         "и то, что помогало раньше, чтобы предлагать более персональную поддержку."
@@ -1030,7 +1036,7 @@ def render_ai_assistant():
             "В похожих ситуациях тебе раньше помогала прогулка и разговор с человеком "
             "поддержки. Хочешь начать с одного простого действия?"
         )
-    st.warning("Демонстрационный пример. AI пока не подключён.")
+    st.warning("Демонстрация. AI пока не подключён.")
 
     st.markdown("### Какие данные AI сможет использовать")
     st.caption("Только после запуска функции и с твоего разрешения.")
@@ -2160,465 +2166,234 @@ def render_next_day_checkin(episode_id):
             st.rerun()
 
 
-init_db()
 
-st.markdown(
-    """
-    <style>
-    .sobriety-card {
-        padding: 1.5rem;
-        margin: .75rem 0 1.25rem;
-        border: 1px solid rgba(46, 139, 87, .3);
-        border-radius: 1rem;
-        background: linear-gradient(135deg, rgba(46, 139, 87, .16), rgba(80, 180, 150, .06));
-        text-align: center;
-        box-shadow: 0 4px 18px rgba(20, 90, 65, .08);
-    }
-    .sobriety-card__count {
-        margin: 0;
-        font-size: clamp(2rem, 8vw, 3.5rem);
-        font-weight: 750;
-        line-height: 1.1;
-    }
-    .sobriety-card__caption { margin: .55rem 0 0; opacity: .75; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.title(f"🫶 {APP_NAME}")
-st.caption("Демо-приложение для поддержки людей, стремящихся сохранять трезвость.")
-
-if "page" not in st.session_state:
-    st.session_state.page = "home"
-
-if st.session_state.page == "sos":
-    render_sos()
-    st.stop()
-
-if st.session_state.page == "plan":
-    render_sobriety_plan()
-    st.stop()
-
-if st.session_state.page == "profile":
-    render_profile()
-    st.stop()
-
-if st.session_state.page == "helps":
-    render_helps()
-    st.stop()
-
-if st.session_state.page == "weekly":
-    render_weekly()
-    st.stop()
-
-if st.session_state.page == "nutrition":
-    render_nutrition()
-    st.stop()
-
-if st.session_state.page == "ai":
-    render_ai_assistant()
-    st.stop()
-
-if st.session_state.page == "human_help":
-    render_human_help()
-    st.stop()
-
-if st.session_state.page == "post_use":
-    render_post_use()
-    st.stop()
-
-if st.session_state.page == "find_help":
-    render_find_help()
-    st.stop()
-
-if st.session_state.page == "help_detail":
-    render_help_detail()
-    st.stop()
-
-if st.session_state.page == "saved_help":
-    render_saved_help()
-    st.stop()
-
-if st.session_state.page == "help_guide":
-    render_help_guide()
-    st.stop()
-
-if st.session_state.page == "medical_help":
-    render_medical_help()
-    st.stop()
-
-if st.session_state.page == "medical_detail":
-    render_medical_detail()
-    st.stop()
-
-if st.session_state.page == "medical_emergency":
-    render_medical_emergency()
-    st.stop()
-
-if st.button("🆘 Мне сейчас тяжело", use_container_width=True, type="primary"):
-    st.session_state.page = "sos"
-    st.rerun()
-
-if st.button("🛡️ Мой план трезвости", use_container_width=True):
-    st.session_state.page = "plan"
-    st.rerun()
-
-if st.button("🌱 Профиль восстановления", use_container_width=True):
-    st.session_state.page = "profile"
-    st.rerun()
-
-if st.button("✨ Хочу поговорить · AI-помощник", use_container_width=True):
-    st.session_state.page = "ai"
-    st.rerun()
-
-if st.button("🤝 Поговорить с человеком", use_container_width=True):
-    st.session_state.page = "human_help"
-    st.rerun()
-
-if st.button("💚 Что мне помогает", use_container_width=True):
-    st.session_state.page = "helps"
-    st.rerun()
-
-if st.button("📅 Моя неделя", use_container_width=True):
-    st.session_state.page = "weekly"
-    st.rerun()
-
-if st.button("🍽️ Питание", use_container_width=True):
-    st.session_state.page = "nutrition"
-    st.rerun()
-
-if st.button("🤝 Найти помощь", use_container_width=True):
-    st.session_state.page = "find_help"
-    st.rerun()
-
-with st.expander("Нужен другой вид поддержки?"):
-    if st.button("Я употребил", key="home_post_use", use_container_width=True):
-        st.session_state.page = "post_use"
-        st.session_state.post_use_step = "safety"
-        st.rerun()
-
-with closing(get_conn()) as conn:
-    followup_episode = pending_next_day_episode(conn)
-if followup_episode:
-    render_next_day_checkin(followup_episode)
-
-st.markdown("### Почему сегодня стоит продолжать")
-personal_reasons = load_sobriety_reasons()
-today_reason = daily_reason(personal_reasons)
-if today_reason:
-    st.success(
-        f"Одна из твоих причин — {today_reason}. "
-        "Сегодня достаточно сосредоточиться только на сегодняшнем дне."
-    )
-else:
-    st.info(
-        "Что для тебя делает трезвость важной? Добавь несколько личных причин — "
-        "мы сможем напоминать о них каждый день."
-    )
-    if st.button("Добавить причины в «Мой план трезвости»", use_container_width=True):
-        st.session_state.page = "plan"
-        st.rerun()
-motivation_enabled, motivation_time = load_daily_motivation_settings()
-if motivation_enabled:
-    st.caption(f"Ежедневное напоминание: {motivation_time}")
-
-sobriety_start_date = load_sobriety_start_date()
-if sobriety_start_date:
+def get_setting(key, default=""):
     with closing(get_conn()) as conn:
-        progress = sobriety_metrics(conn)
-    days = progress["current_days"]
-    st.markdown(
-        f"""
-        <div class="sobriety-card">
-            <p class="sobriety-card__count">{sobriety_day_label(days)}</p>
-            <p class="sobriety-card__caption">
-                Начало пути: {sobriety_start_date.strftime('%d.%m.%Y')}
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    metric_columns = st.columns(3)
-    metric_columns[0].metric("Текущая серия", sobriety_day_label(days))
-    metric_columns[1].metric("За последние 30 дней", f"{progress['last_30_days']} дней без употребления")
-    metric_columns[2].metric("Предыдущая серия", (
-        sobriety_day_label(progress["previous_days"]) if progress["previous_days"] is not None
-        else "Пока нет"
-    ))
-    with st.expander("История периодов трезвости"):
-        with closing(get_conn()) as conn:
-            history = load_periods(conn)
-        history_df = pd.DataFrame(history)
-        if history_df.empty:
-            st.caption("История пока не заполнена.")
-        else:
-            history_df = history_df.rename(columns={"start_date": "Начало", "end_date": "Завершение",
-                "duration_days": "Длительность, дней", "is_active": "Текущая серия",
-                "end_reason": "Причина завершения"})
-            st.dataframe(history_df[["Начало", "Завершение", "Длительность, дней",
-                                    "Текущая серия", "Причина завершения"]],
-                         use_container_width=True, hide_index=True)
-    with st.expander("Изменить дату начала трезвости"):
-        with st.form("edit_sobriety_date_form"):
-            updated_start_date = st.date_input(
-                "Дата начала",
-                value=sobriety_start_date,
-                max_value=date.today(),
-            )
-            if st.form_submit_button("Сохранить дату", use_container_width=True):
-                save_sobriety_start_date(updated_start_date)
-                st.rerun()
-else:
-    st.markdown(
-        """
-        <div class="sobriety-card">
-            <p class="sobriety-card__count">Ваш путь трезвости</p>
-            <p class="sobriety-card__caption">Добавьте дату, чтобы видеть свой прогресс каждый день.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    with st.form("new_sobriety_date_form"):
-        new_start_date = st.date_input(
-            "Указать дату начала трезвости",
-            value=date.today(),
-            max_value=date.today(),
-        )
-        if st.form_submit_button("Сохранить дату", use_container_width=True):
-            save_sobriety_start_date(new_start_date)
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    with closing(get_conn()) as conn, conn:
+        conn.execute("INSERT INTO app_settings(key,value) VALUES(?,?) "
+                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
+
+
+def navigate(page):
+    st.session_state.page = page
+    st.rerun()
+
+
+def render_checkin_form(key="checkin"):
+    with st.form(key):
+        mood = st.slider("Настроение", 0, 10, 5)
+        stress = st.slider("Стресс", 0, 10, 5)
+        craving = st.slider("Тяга", 0, 10, 0)
+        sleep = st.slider("Сон", 0, 10, 5)
+        trigger = st.text_input("Что могло повлиять?", placeholder="Например: усталость или разговор")
+        note = st.text_area("Что хочется запомнить?", placeholder="Необязательно")
+        if st.form_submit_button("Сохранить", use_container_width=True):
+            save_checkin(mood, stress, craving, sleep, trigger, note)
+            st.success("Состояние сохранено")
             st.rerun()
 
-st.info(
-    "Это демо и не заменяет врача, психотерапевта или экстренную помощь. "
-    "Если есть непосредственная угроза жизни или безопасности — обратитесь в экстренную службу."
-)
 
-tab_today, tab_tips, tab_help, tab_reminders, tab_stats = st.tabs(
-    ["Сегодня", "Советы", "Помощь", "Напоминания", "Статистика"]
-)
-
-with tab_today:
-    st.subheader("Как вы себя чувствуете сейчас?")
-
-    with st.form("checkin_form"):
-        mood = st.slider("Настроение", 0, 10, 5, help="0 — очень плохое, 10 — отличное")
-        stress = st.slider("Уровень стресса", 0, 10, 5)
-        craving = st.slider("Желание употребить", 0, 10, 0)
-        sleep = st.slider("Качество сна", 0, 10, 5)
-
-        trigger_text = st.text_input(
-            "Что могло повлиять на ваше состояние?",
-            placeholder="Например: конфликт, одиночество, усталость..."
-        )
-        note = st.text_area(
-            "Заметка",
-            placeholder="Что вы хотите запомнить об этом моменте?"
-        )
-
-        submitted = st.form_submit_button("Сохранить состояние", use_container_width=True)
-
-        if submitted:
-            save_checkin(mood, stress, craving, sleep, trigger_text, note)
-            st.success("Состояние сохранено.")
-
-            if craving >= 8:
-                st.warning(
-                    "Желание употребить сейчас очень сильное. Постарайтесь не оставаться с этим в одиночку: "
-                    "свяжитесь с человеком, которому доверяете, специалистом или группой поддержки."
-                )
-
-            if stress >= 9:
-                st.warning(
-                    "Уровень стресса очень высокий. На ближайшие минуты лучше сосредоточиться на безопасности "
-                    "и простых действиях: уйти из триггерной ситуации, связаться с поддержкой, замедлить дыхание."
-                )
-
-    st.markdown("#### Быстрый план на 10 минут")
-    st.checkbox("Выпить воды")
-    st.checkbox("Перейти в безопасное место")
-    st.checkbox("Написать или позвонить человеку поддержки")
-    st.checkbox("Сделать 10 медленных вдохов и выдохов")
-    st.checkbox("Отложить любое импульсивное решение на 10 минут")
-
-with tab_tips:
-    st.subheader("Полезные советы")
-
-    tips = [
-        (
-            "Переждать волну",
-            "Сильное желание обычно меняется со временем. Поставьте таймер на 10 минут и не принимайте решений до его окончания."
-        ),
-        (
-            "Уберите триггер",
-            "Если возможно, смените место, прекратите контакт с человеком или ситуацией, которые усиливают желание употребить."
-        ),
-        (
-            "HALT-проверка",
-            "Спросите себя: я голоден, зол, одинок или устал? Иногда снижение базового дискомфорта уменьшает тягу."
-        ),
-        (
-            "Связь вместо изоляции",
-            "Заранее составьте список из 2–3 людей, которым можно написать или позвонить в сложный момент."
-        ),
-        (
-            "Один день за раз",
-            "Не обязательно решать всю жизнь сразу. Сосредоточьтесь на ближайших часах и конкретном безопасном действии."
-        ),
-        (
-            "Поддержка специалиста",
-            "Если тяга повторяется или усиливается, обсудите это с врачом или специалистом по зависимостям. "
-            "Самостоятельно менять назначенное лечение не стоит."
-        ),
+def render_onboarding():
+    step = st.session_state.get("onboarding_step", 0)
+    slides = [
+        ("Опора рядом в обычные и сложные дни", "Спокойное пространство для ежедневного восстановления."),
+        ("Отмечай состояние — чтобы лучше понимать себя", "Короткий check-in занимает меньше минуты."),
+        ("Если станет тяжело — помощь всегда будет рядом", "План, люди поддержки и безопасные следующие шаги доступны без поиска."),
     ]
+    st.caption(f"ЗНАКОМСТВО · {step + 1} ИЗ 3")
+    st.title(slides[step][0]); card("", slides[step][1], hero=True)
+    label = "Начать" if step == 2 else "Далее"
+    if st.button(label, type="primary", use_container_width=True):
+        if step < 2:
+            st.session_state.onboarding_step = step + 1; st.rerun()
+        set_setting("onboarding_complete", "1")
+        st.session_state.onboarding_step = 0; st.rerun()
+    if step == 2 and st.button("Пропустить пока", use_container_width=True):
+        set_setting("onboarding_complete", "1"); st.rerun()
 
-    for title, body in tips:
-        with st.expander(title):
-            st.write(body)
 
-with tab_help:
-    st.subheader("Контакты помощи")
-    if st.button("🏥 Медицинская помощь рядом", key="general_medical_help", use_container_width=True):
-        st.session_state.medical_from_sos = False
-        st.session_state.page = "medical_help"
-        st.rerun()
-    if st.button("Я употребил", key="help_post_use", use_container_width=True):
-        st.session_state.page = "post_use"
-        st.session_state.post_use_step = "safety"
-        st.rerun()
-    st.write(
-        "В рабочей версии этот раздел можно автоматически адаптировать под страну и город пользователя."
-    )
+def demo_snapshot():
+    return {"days": 24, "last30": 27, "checkins_week": 6, "mood": 7, "stress": 4,
+            "craving": 2, "reason": "вернуться в спорт", "sos": 2,
+            "reminders": ["09:00 · Завтрак", "18:30 · Встреча группы", "21:00 · Вечерний check-in"]}
 
-    st.markdown("### Экстренная помощь")
-    st.error(
-        "Если есть непосредственная опасность для жизни, передозировка, потеря сознания, "
-        "судороги или угроза причинить вред себе/другим — вызывайте местную экстренную службу."
-    )
-    st.write("**Единый экстренный номер во многих странах Европы и в России: 112.**")
 
-    st.markdown("### Моя сеть поддержки")
-    saved_contact = load_support_contact()
-    saved_name, saved_details = saved_contact or ("", "")
-    with st.form("support_contact_form"):
-        support_person = st.text_input("Имя человека", value=saved_name)
-        support_phone = st.text_input(
-            "Телефон или другой контакт", value=saved_details
-        )
-        if st.form_submit_button("Сохранить контакт", use_container_width=True):
-            if support_person.strip() and support_phone.strip():
-                save_support_contact(support_person, support_phone)
-                st.success("Контакт поддержки сохранён.")
-            else:
-                st.error("Заполните имя и контакт.")
-
-    st.markdown("### В будущей версии")
-    st.write(
-        "• ближайшие наркологические центры\n"
-        "• государственные и частные клиники\n"
-        "• группы взаимопомощи\n"
-        "• психологи и психотерапевты\n"
-        "• фильтр по городу, стоимости и формату помощи"
-    )
-
-with tab_reminders:
-    st.subheader("Напоминания")
-
-    with st.form("reminder_form"):
-        title = st.text_input(
-            "Что напомнить?",
-            placeholder="Встреча с врачом"
-        )
-        reminder_date = st.date_input("Дата", value=date.today())
-        reminder_time = st.time_input("Время")
-        category = st.selectbox(
-            "Категория",
-            ["Врач", "Лекарство", "Группа поддержки", "Личное действие", "Другое"]
-        )
-        save_btn = st.form_submit_button("Добавить напоминание", use_container_width=True)
-
-        if save_btn:
-            if not title.strip():
-                st.error("Введите текст напоминания.")
-            else:
-                save_reminder(title, reminder_date, reminder_time, category)
-                st.success("Напоминание добавлено.")
-
-    reminders = load_reminders()
-
-    if reminders.empty:
-        st.caption("Пока нет напоминаний.")
-    else:
-        for _, row in reminders.iterrows():
-            if int(row["done"]) == 1:
-                st.success(
-                    f"✅ {row['reminder_date']} {row['reminder_time']} — {row['title']} ({row['category']})"
-                )
-            else:
-                cols = st.columns([4, 1])
-                with cols[0]:
-                    st.write(
-                        f"**{row['reminder_date']} {row['reminder_time']}** — "
-                        f"{row['title']} · {row['category']}"
-                    )
-                with cols[1]:
-                    if st.button("✓", key=f"done_{row['id']}"):
-                        mark_done(int(row["id"]))
-                        st.rerun()
-
-    st.caption(
-        "В этой демо-версии напоминания отображаются внутри приложения. "
-        "Push-уведомления можно добавить в мобильной версии."
-    )
-
-with tab_stats:
-    st.subheader("Статистика состояния")
+def render_home(demo=False):
+    now = datetime.now().hour
+    greeting = "Доброе утро" if now < 12 else ("Добрый день" if now < 18 else "Добрый вечер")
+    st.title("Опора"); st.caption(greeting)
     df = load_checkins()
-
-    if df.empty:
-        st.info("Сначала сохраните хотя бы одно состояние на вкладке «Сегодня».")
+    latest = df.iloc[-1] if not df.empty and df.iloc[-1]["created_at"].date() == date.today() else None
+    snap = demo_snapshot() if demo else None
+    craving = snap["craving"] if snap else (int(latest["craving"]) if latest is not None else None)
+    # At high current craving, support comes before progress; no prediction is made.
+    if craving is not None and craving >= 8:
+        st.warning("Сейчас лучше не оставаться одному. Выбери ближайший безопасный шаг.")
+        support_actions("home_high")
+    start = load_sobriety_start_date()
+    if snap:
+        card("текущая серия", "27 из последних 30 дней без употребления", "24 дня", hero=True)
+    elif start:
+        with closing(get_conn()) as conn: metrics = sobriety_metrics(conn)
+        extra = f"{metrics['last_30_days']} из последних 30 дней без употребления" if metrics["previous_days"] is not None else "Твой путь — больше, чем одно число"
+        card("текущая серия", extra, sobriety_day_label(metrics["current_days"]).replace(" трезвости", ""), hero=True)
     else:
-        latest = df.iloc[-1]
+        card("Твой прогресс", "Можно указать дату сейчас или вернуться к этому позже.", hero=True)
+        with st.expander("Указать дату начала трезвости"):
+            with st.form("home_start_date"):
+                started = st.date_input("Дата начала", max_value=date.today())
+                if st.form_submit_button("Сохранить дату", use_container_width=True):
+                    save_sobriety_start_date(started); st.rerun()
+    st.subheader("Как ты сегодня?")
+    if snap or latest is not None:
+        values = snap or latest
+        card("Состояние отмечено", f"Настроение {int(values['mood'])}/10 · Стресс {int(values['stress'])}/10 · Тяга {int(values['craving'])}/10")
+        with st.expander("Изменить"):
+            render_checkin_form("edit_today_checkin")
+    else:
+        card("Займёт меньше минуты", "Короткая отметка помогает заметить, что меняется.")
+        with st.expander("Отметить состояние", expanded=False): render_checkin_form("today_checkin")
+    if craving is not None and 4 <= craving <= 7:
+        st.info("Тяга сейчас заметна. Личный план и поддержка доступны прямо здесь.")
+        support_actions("home_medium")
+    st.subheader("Почему сегодня стоит продолжать")
+    reasons = load_sobriety_reasons()
+    reason = snap["reason"] if snap else daily_reason(reasons)
+    if reason: card(f"Ты писал, что хочешь {reason.rstrip('.')}.", "Сегодня достаточно сделать ещё один небольшой шаг.")
+    else:
+        empty_state("Добавь то, ради чего тебе важно продолжать", "Опора сможет бережно напоминать об этом в обычные дни.")
+        if st.button("Добавить личную причину", use_container_width=True): navigate("plan")
+    if craving is None or craving < 8: support_actions("home_regular")
+    st.subheader("Сегодня")
+    if snap: upcoming = snap["reminders"]
+    else:
+        reminders = load_reminders(); today = str(date.today())
+        upcoming = [f"{r.reminder_time} · {r.title}" for r in reminders.itertuples() if str(r.reminder_date)==today and not r.done][:3]
+    if upcoming:
+        for item in upcoming[:3]: card(item)
+    else: empty_state("День пока свободен", "Добавь только те напоминания, которые действительно поддерживают тебя.")
+    if st.button("Все напоминания", use_container_width=True): navigate("care")
 
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Настроение", f"{int(latest['mood'])}/10")
-        c2.metric("Стресс", f"{int(latest['stress'])}/10")
-        c3.metric("Тяга", f"{int(latest['craving'])}/10")
 
-        chart = df.set_index("created_at")[["mood", "stress", "craving", "sleep"]]
-        st.line_chart(chart)
+def support_actions(key):
+    if st.button("Мне сейчас тяжело", key=f"sos_{key}", type="primary", use_container_width=True): navigate("sos")
+    if st.button("Поговорить с человеком", key=f"person_{key}", use_container_width=True): navigate("human_help")
 
-        st.markdown("#### Последние записи")
-        visible = df[
-            ["created_at", "mood", "stress", "craving", "sleep", "trigger_text", "note"]
-        ].sort_values("created_at", ascending=False).head(10)
-        visible.columns = [
-            "Дата",
-            "Настроение",
-            "Стресс",
-            "Тяга",
-            "Сон",
-            "Триггер",
-            "Заметка",
-        ]
-        st.dataframe(visible, use_container_width=True, hide_index=True)
 
-        if len(df) >= 3:
-            st.markdown("#### Простое наблюдение")
-            avg_craving = df["craving"].tail(7).mean()
-            avg_stress = df["stress"].tail(7).mean()
+def render_progress(demo=False):
+    st.header("Твой прогресс")
+    df = pd.DataFrame() if demo else load_checkins(); snap = demo_snapshot() if demo else None
+    start = load_sobriety_start_date()
+    days = snap["days"] if snap else (sobriety_days(start) if start else "—")
+    week_count = snap["checkins_week"] if snap else (len(df[df.created_at >= pd.Timestamp.now().normalize()-pd.Timedelta(days=6)]) if not df.empty else 0)
+    cols=st.columns(2)
+    with cols[0]: card("текущая серия", value=f"{days} дней" if isinstance(days,int) else days)
+    with cols[1]: card("check-in за неделю", value=week_count)
+    cols=st.columns(2)
+    with cols[0]: card("динамика тяги", "Сравнение появится после двух недель", value="↓" if demo else "—")
+    with cols[1]: card("сложных момента с поддержкой", value=snap["sos"] if snap else len(load_completed_sos_entries()))
+    with st.expander("Моя неделя"):
+        if st.button("Открыть недельный обзор", use_container_width=True): navigate("weekly")
+    with st.expander("Мои закономерности"):
+        if demo: st.write("Высокая тяга чаще отмечалась вечером. Наблюдение основано на фиктивных demo-записях.")
+        else: render_personal_patterns()
+    with st.expander("Что мне помогает"):
+        if st.button("Открыть наблюдения", use_container_width=True): navigate("helps")
+    with st.expander("История"):
+        st.write("История сохраняет прошлые периоды без удаления или обнуления данных.")
+    with st.expander("Подробная статистика"):
+        if df.empty: empty_state("Здесь появится динамика", "Отметь состояние несколько раз, чтобы увидеть изменения.")
+        else: st.line_chart(df.set_index("created_at")[["mood","stress","craving","sleep"]])
 
-            if avg_craving >= 7:
-                st.warning(
-                    "В последних записях средний уровень тяги высокий. "
-                    "Это повод усилить поддержку и обсудить ситуацию со специалистом."
-                )
-            elif avg_stress >= 7:
-                st.warning(
-                    "В последних записях заметно повышенный стресс. "
-                    "Полезно посмотреть, какие ситуации чаще всего ему предшествуют."
-                )
-            else:
-                st.success(
-                    "По последним записям нет выраженного устойчивого роста тяги или стресса."
-                )
+
+def render_support_hub():
+    st.header("Какая помощь тебе сейчас нужна?")
+    options=[("Мне сейчас тяжело","Спокойный SOS-сценарий","sos"),
+             ("Поговорить с человеком","Мои люди и консультант","human_help"),
+             ("Найти профессиональную помощь","Программы и специалисты","find_help"),
+             ("Медицинская помощь","Клиники, детокс и стационар","medical_help")]
+    for i,(title,body,page) in enumerate(options):
+        card(title,body)
+        if st.button("Открыть",key=f"support_{i}",use_container_width=True): navigate(page)
+    card("Горячая линия", "Настоящие линии появятся после проверки для выбранной страны.", badge="Скоро")
+    card("Я употребил", "Безопасный и нейтральный сценарий: сначала проверим самочувствие.")
+    if st.button("Открыть безопасный сценарий", use_container_width=True):
+        st.session_state.post_use_step="safety"; navigate("post_use")
+
+
+def render_care():
+    st.header("Забота о себе")
+    items=[("Питание","Небольшие отметки без оценок и норм","nutrition"),
+           ("Мой план","Причины, триггеры и действия","plan"),
+           ("Личные причины","То, ради чего важно продолжать","plan")]
+    for i,(title,body,page) in enumerate(items):
+        card(title,body)
+        if st.button("Открыть",key=f"care_{i}",use_container_width=True): navigate(page)
+    st.subheader("Напоминания")
+    with st.expander("Добавить напоминание"):
+        with st.form("care_reminder"):
+            title=st.text_input("Что напомнить?"); rdate=st.date_input("Дата"); rtime=st.time_input("Время")
+            category=st.selectbox("Категория",["Лекарство","Встреча","Питание","Личное действие","Другое"])
+            if st.form_submit_button("Сохранить",use_container_width=True):
+                if title.strip(): save_reminder(title,rdate,rtime,category); st.success("Напоминание сохранено"); st.rerun()
+    reminders=load_reminders()
+    if reminders.empty: empty_state("Напоминаний пока нет", "Добавь одно полезное действие — длинный список не нужен.")
+    else:
+        for row in reminders.itertuples():
+            card(row.title, f"{row.reminder_date} · {row.reminder_time} · {row.category}")
+    card("Push-уведомления", "В demo напоминания видны только внутри приложения.", badge="Скоро")
+
+
+def render_about():
+    st.header("Обо мне"); st.subheader("Мой профиль восстановления")
+    plan=load_sobriety_plan() or {"triggers":[],"helpful_actions":[],"contacts":[]}
+    summaries=[("Мои цели",len(load_profile_items("goals"))), ("Мои причины",len(load_sobriety_reasons())),
+               ("Мои триггеры",len(plan["triggers"])), ("Мне помогает",len(plan["helpful_actions"])),
+               ("Мои люди",len(plan["contacts"]))]
+    for i,(title,count) in enumerate(summaries):
+        card(title, f"{count} записей · →")
+        if st.button("Редактировать",key=f"profile_card_{i}",use_container_width=True): navigate("profile")
+    with st.expander("Мои настройки поддержки"):
+        st.write("Все настройки необязательны и могут заполняться постепенно.")
+    card("Персональный помощник", "Опора сможет учитывать то, что помогает именно тебе, твои цели и состояние.", badge="Скоро")
+    if st.button("Посмотреть demo-диалог", use_container_width=True): navigate("ai")
+    with st.expander("Приватность"):
+        st.write("Данные этой demo-версии хранятся локально. AI сейчас не подключён, и данные не отправляются AI. Данные профиля можно удалить в редакторе профиля. Будущие внешние функции потребуют отдельного согласия.")
+
+
+init_db()
+inject_design_system()
+if "page" not in st.session_state: st.session_state.page="home"
+if get_setting("onboarding_complete") != "1":
+    render_onboarding(); st.stop()
+
+with st.sidebar:
+    st.markdown("### Опора")
+    demo_mode=st.toggle("Demo mode",value=False,key="demo_toggle",help="Использует только фиктивный снимок данных и не меняет локальный профиль.")
+    st.session_state.demo_mode=demo_mode
+    if demo_mode:
+        st.info("Фиктивный профиль для показа. Не смешивается с локальными данными.")
+        if st.button("Сбросить demo-данные",use_container_width=True):
+            st.session_state.demo_toggle=False
+            st.rerun()
+
+main_pages={"home","progress","support","care","about"}
+if st.session_state.page in main_pages:
+    labels={"Главная":"home","Прогресс":"progress","Поддержка":"support","Забота":"care","Я":"about"}
+    current=next(k for k,v in labels.items() if v==st.session_state.page)
+    selected=st.radio("Основная навигация",list(labels),index=list(labels).index(current),horizontal=True,label_visibility="collapsed")
+    if labels[selected] != st.session_state.page: navigate(labels[selected])
+    {"home":render_home,"progress":render_progress,"support":render_support_hub,"care":render_care,"about":render_about}[st.session_state.page](demo_mode) if st.session_state.page in {"home","progress"} else {"support":render_support_hub,"care":render_care,"about":render_about}[st.session_state.page]()
+    st.stop()
+
+routes={"sos":render_sos,"plan":render_sobriety_plan,"profile":render_profile,"helps":render_helps,
+ "weekly":render_weekly,"nutrition":render_nutrition,"ai":render_ai_assistant,"human_help":render_human_help,
+ "post_use":render_post_use,"find_help":render_find_help,"help_detail":render_help_detail,
+ "saved_help":render_saved_help,"help_guide":render_help_guide,"medical_help":render_medical_help,
+ "medical_detail":render_medical_detail,"medical_emergency":render_medical_emergency}
+routes.get(st.session_state.page,render_home)()
