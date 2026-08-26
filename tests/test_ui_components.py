@@ -17,13 +17,10 @@ def test_route_whitelist_and_query_sync_resolution():
     assert resolve_route(None,'bad')=='home'
     assert MAIN_ROUTES=={'home','progress','support','care','about'}
 
-def test_five_tab_html_navigation_contract():
-    markup=bottom_nav('home',render=False)
-    assert markup.count('<a ')==5
-    assert '<nav ' in markup and 'aria-current="page"' in markup
-    for label,route,_ in NAV_ITEMS:
-        assert label in markup and f'href="?page={route}"' in markup
-    assert 'st.button' not in markup and 'material' not in markup.lower()
+def test_five_tab_native_navigation_contract():
+    labels=bottom_nav('home',render=False)
+    assert labels==tuple(label for label,_,_ in NAV_ITEMS)
+    assert len(labels)==5
 
 def test_svg_registry_output():
     required={'home','chart','heart','leaf','user','chevron-right','chevron-left','calendar','moon','smile','bolt','shield','phone','map-pin','utensils','bell','settings','download','upload','message','sparkles','check','plus'}
@@ -35,8 +32,7 @@ def test_svg_registry_output():
 
 def test_navigation_and_headers_escape_html():
     row=nav_row('<Title>','"body"','care',render=False)
-    assert '&lt;Title&gt;' in row and '&quot;body&quot;' in row
-    assert row.startswith('<a ') and '?page=care' in row
+    assert row==('<Title>','"body"','care')
     assert '&lt;Title&gt;' in screen_header('<Title>',render=False)
 
 def test_no_duplicate_visible_routes():
