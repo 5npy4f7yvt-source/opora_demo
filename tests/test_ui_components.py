@@ -10,8 +10,8 @@ from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, c
     progress_30_day_grid, progress_achievements, progress_navigation_card,
     progress_pattern, progress_summary, progress_weekly_metrics,
     progress_metric_cards, progress_compact_rows, progress_full_achievements,
-    progress_pattern_item,
-    resolve_route, screen_header, DESIGN_SYSTEM_CSS, MATERIAL_ICONS)
+    progress_pattern_item, progress_section_header,
+    resolve_route, screen_header, section_header, DESIGN_SYSTEM_CSS, MATERIAL_ICONS)
 
 def test_missing_values_are_human_friendly():
     assert display_text(None)=='' and display_text(math.nan)==''
@@ -259,6 +259,21 @@ def test_progress_controls_and_css_are_strictly_scoped():
     assert 'width:100%!important' in progress_css and 'min-width:0!important' in progress_css
     assert '100vw' not in progress_css and 'margin:-' not in progress_css
     assert '[data-testid="stButton"]' not in progress_css
-    assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0}' in progress_css
-    assert ':has(.opora-screen-header){margin-bottom:16px}' in progress_css
-    assert ':has(.opora-section-header){margin:20px 0 8px}' in progress_css
+    assert '.st-key-main_progress_screen>div>[data-testid="stVerticalBlock"]{gap:0!important;row-gap:0!important}' in progress_css
+    assert '.st-key-progress_last30_section' in progress_css
+    assert 'margin:20px 0 0!important' in progress_css
+    assert 'gap:8px!important;row-gap:8px!important' in progress_css
+    assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0!important' not in progress_css
+    assert 'opora-progress-section-header' in progress_section_header('Раздел',render=False)
+
+
+def test_main_progress_uses_named_sections_without_changing_shared_heading():
+    import app
+    source=inspect.getsource(app.render_progress)
+    for key in ('progress_last30_section','progress_week_section',
+                'progress_achievements_section','progress_patterns_section'):
+        assert f'key="{key}"' in source
+    assert 'progress_section_header(' in source
+    shared=inspect.getsource(section_header)
+    assert 'opora-section-header' in shared
+    assert 'opora-progress-section-header' not in shared
