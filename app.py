@@ -2341,7 +2341,7 @@ def render_home(demo=False):
         today_reminders = [(str(row.reminder_time)[:5], row.title) for row in today_rows.head(3).itertuples()]
     home_section_header("Сегодня", action="Все", action_route="reminders")
     if today_reminders:
-        reminder_rows(home_reminder_preview(today_reminders))
+        reminder_rows(home_reminder_preview(today_reminders), home=True)
     else:
         card("Сегодня пока ничего не запланировано", "Можно добавить одно поддерживающее действие.", surface="soft")
     if reminder_count == 0:
