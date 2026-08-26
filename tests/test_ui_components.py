@@ -136,3 +136,50 @@ def test_home_visual_components_remain_scoped():
     reason = home_reason_card('<Моя причина>', render=False)
     assert 'opora-home-reason' in reason and '&lt;Моя причина&gt;' in reason
     assert 'rgba(24,35,30,.72) 0%' in inspect.getsource(hero_image)
+
+
+def test_mobile_canvas_horizontal_containment_regression():
+    mobile = DESIGN_SYSTEM_CSS.split('@media(max-width:600px){', 1)[1].split(
+        '@media(max-width:340px)', 1)[0]
+    main = mobile.split('[data-testid="stMain"]{', 1)[1].split('}', 1)[0]
+    assert 'width:100%!important' in main
+    assert 'max-width:100%!important' in main
+    assert 'margin-left:0!important' in main
+    assert 'margin-right:0!important' in main
+
+    root = DESIGN_SYSTEM_CSS.split(
+        'html,body,.stApp,[data-testid="stAppViewContainer"]{', 1)[1].split('}', 1)[0]
+    assert 'max-width:100%' in root
+    assert 'overflow-x:clip' in root
+    assert 'overflow-y:' not in DESIGN_SYSTEM_CSS
+
+    # The sole viewport-relative width is the desktop app frame, never Home content.
+    assert DESIGN_SYSTEM_CSS.count('100vw') == 1
+    assert 'max-width:calc(100vw - 32px)' in DESIGN_SYSTEM_CSS
+
+
+def test_home_horizontal_children_can_shrink_regression():
+    assert ('.opora-home-section-header{display:flex;align-items:center;'
+            'justify-content:space-between;width:100%;max-width:100%;min-width:0') in DESIGN_SYSTEM_CSS
+    today = DESIGN_SYSTEM_CSS.split(
+        '.st-key-home_today_header [data-testid="stHorizontalBlock"]{', 1)[1].split('}', 1)[0]
+    assert 'width:100%!important' in today
+    assert 'max-width:100%!important' in today
+    assert 'min-width:0!important' in today
+
+    support = DESIGN_SYSTEM_CSS.split('[class*="st-key-home_support_"]{', 1)[1].split('}', 1)[0]
+    assert 'width:100%' in support
+    assert 'max-width:100%' in support
+    assert 'min-width:0' in support
+
+    metric_grid = DESIGN_SYSTEM_CSS.split('.opora-metric-grid--home{', 1)[1].split('}', 1)[0]
+    assert 'width:100%' in metric_grid
+    assert 'max-width:100%' in metric_grid
+    assert 'grid-template-columns:repeat(2,minmax(0,1fr))' in metric_grid
+    assert '.opora-metric-grid--home .opora-metric{min-width:0' in DESIGN_SYSTEM_CSS
+
+    # Bottom navigation keeps the native st.bottom/container/button implementation.
+    source = inspect.getsource(bottom_nav)
+    assert 'with st.bottom:' in source
+    assert 'key="bottom_nav",horizontal=True,wrap=False' in source
+    assert 'st.button(label,key=f"bottom_nav_{route}"' in source
