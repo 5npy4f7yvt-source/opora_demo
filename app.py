@@ -2452,11 +2452,22 @@ def render_demo_settings():
 
 
 def render_bottom_navigation(active):
-    with st.container(key="bottom_nav"):
-        for label, page, icon in NAV_ITEMS:
-            if st.button(label, key=f"nav_{page}", icon=icon,
-                         type="primary" if active == page else "secondary"):
-                navigate(page)
+    # Streamlit 1.62 exposes ``bottom`` as a context-manager proxy (not a
+    # function). It owns viewport pinning and safe placement; the nested native
+    # horizontal container owns the five-item row.
+    with st.bottom:
+        with st.container(
+            key="bottom_nav",
+            horizontal=True,
+            wrap=False,
+            horizontal_alignment="distribute",
+            vertical_alignment="center",
+            gap="xxsmall",
+        ):
+            for label, page, icon in NAV_ITEMS:
+                if st.button(label, key=f"nav_{page}", icon=icon,
+                             type="primary" if active == page else "secondary"):
+                    navigate(page)
 
 
 init_db()
