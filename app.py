@@ -13,7 +13,8 @@ import streamlit as st
 from ui_components import (
     MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, action_row, bottom_nav, card,
     empty_state, format_home_metric, hero_image, info_card, inject_design_system,
-    home_primary_action, home_support_action, metric_card, metric_grid, nav_row, reminder_rows,
+    home_primary_action, home_reason_card, home_section_header, home_support_action,
+    metric_card, metric_grid, nav_row, reminder_rows,
     screen_header, section_header,
 )
 
@@ -2297,7 +2298,7 @@ def render_home(demo=False):
         hero_image("дня в текущей серии", f"{last_30} из последних 30 дней без употребления",
                    image="home_progress.webp", position="center", value=current_days, home=True)
 
-    section_header("Как ты сегодня?")
+    home_section_header("Как ты сегодня?")
     mood = values["mood"] if values is not None else None
     stress = values["stress"] if values is not None else None
     sleep = values["sleep"] if values is not None else None
@@ -2312,16 +2313,16 @@ def render_home(demo=False):
             render=False,
         ),
         metric_card("Сон", format_home_metric(sleep, sleep=True), "bedtime", render=False),
+        home=True,
     )
     checkin_label = home_checkin_label(values is not None)
     home_primary_action(checkin_label, "checkin")
 
-    section_header("Почему сегодня стоит продолжать")
     reason = snap["reason"] if snap else daily_reason(load_sobriety_reasons())
     if reason:
-        card("", f"«{str(reason).strip().rstrip('.')}».", surface="accent")
+        home_reason_card(f"«{str(reason).strip().rstrip('.')}».")
     else:
-        card("", "Добавь то, ради чего хочешь продолжать.", surface="accent")
+        home_reason_card("Добавь то, ради чего хочешь продолжать.")
         nav_row("Добавить причину", "Сохранить личную опору", "plan", icon_name="plus")
 
     home_support_action("Мне сейчас тяжело", "Быстрые шаги, чтобы пережить этот момент", "sos",
@@ -2338,7 +2339,7 @@ def render_home(demo=False):
         today_rows = reminders[(reminders["reminder_date"].astype(str) == today) & (reminders["done"] == 0)]
         reminder_count = len(today_rows)
         today_reminders = [(str(row.reminder_time)[:5], row.title) for row in today_rows.head(3).itertuples()]
-    section_header("Сегодня", action="Все", action_route="reminders")
+    home_section_header("Сегодня", action="Все", action_route="reminders")
     if today_reminders:
         reminder_rows(home_reminder_preview(today_reminders))
     else:
