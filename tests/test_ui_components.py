@@ -1,14 +1,28 @@
 import inspect
+import math
 
 import streamlit as st
 
-from ui_components import NAV_ITEMS, display_text, inject_design_system
+from ui_components import (
+    DESIGN_SYSTEM_CSS,
+    NAV_ITEMS,
+    card,
+    display_text,
+    empty_state,
+    hero_image,
+    image_data_uri,
+    inject_design_system,
+    metric_card,
+    section_header,
+)
 
 
 def test_display_text_never_exposes_none():
     assert display_text(None) == ""
     assert display_text(None, "Пока ничего нет") == "Пока ничего нет"
     assert display_text("None") == "None"
+    assert display_text(math.nan) == ""
+    assert display_text(float("nan"), "—") == "—"
 
 
 def test_bottom_navigation_contract():
@@ -24,3 +38,33 @@ def test_bottom_navigation_contract():
                      "env(safe-area-inset-bottom", "width:100%!important",
                      "transform:none!important"):
         assert contract in css_source
+
+
+def test_global_design_tokens_and_phone_shell_contract():
+    for token in ("--opora-bg", "--opora-surface", "--opora-text",
+                  "--opora-accent", "--opora-danger-soft", "--opora-space-4",
+                  "--opora-radius-card", "--opora-shadow-card"):
+        assert token in DESIGN_SYSTEM_CSS
+    assert "max-width:420px" in DESIGN_SYSTEM_CSS
+    assert "@media(max-width:600px)" in DESIGN_SYSTEM_CSS
+    assert "border-radius:0" in DESIGN_SYSTEM_CSS
+    assert "env(safe-area-inset-bottom" in DESIGN_SYSTEM_CSS
+
+
+def test_visual_helpers_return_escaped_safe_markup():
+    markup = card("<Название>", None, value=math.nan, render=False)
+    assert "&lt;Название&gt;" in markup
+    assert "None" not in markup and "nan" not in markup.lower()
+    metric = metric_card("Сон", None, icon="☾", render=False)
+    assert "Сон" in metric and "—" in metric
+    assert "opora-metric" in metric
+    assert "opora-section-header" in section_header("Сегодня", render=False)
+    assert "Пока ничего нет" in empty_state(None, None, render=False)
+
+
+def test_asset_helper_missing_and_hero_fallback():
+    assert image_data_uri("missing.webp") is None
+    assert image_data_uri("../../app.py") is None
+    markup = hero_image("Опора", image="missing.webp", render=False)
+    assert "opora-hero-image--fallback" in markup
+    assert "background-image" not in markup
