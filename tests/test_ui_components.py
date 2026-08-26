@@ -7,6 +7,8 @@ from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, c
     _navigate, display_text, empty_state, format_home_metric, hero_image, image_data_uri,
     home_primary_action, home_reason_card, home_section_header, home_support_action,
     metric_card, metric_grid, nav_row,
+    progress_30_day_grid, progress_achievements, progress_navigation_card,
+    progress_pattern, progress_summary, progress_weekly_metrics,
     resolve_route, screen_header, DESIGN_SYSTEM_CSS, MATERIAL_ICONS)
 
 def test_missing_values_are_human_friendly():
@@ -209,3 +211,34 @@ def test_final_home_geometry_and_today_columns_contract():
     source = inspect.getsource(home_section_header)
     assert "st.columns([4,1],gap='small',vertical_alignment='center',wrap=False)" in source
     assert source.count('st.button(') == 1
+
+
+def test_progress_calendar_keeps_missing_data_neutral():
+    markup=progress_30_day_grid(['recorded', 'missing', 'unexpected'],render=False)
+    assert markup.count('<span class="opora-progress-day ') == 30
+    assert markup.count('opora-progress-day--recorded') == 1
+    assert markup.count('opora-progress-day--missing') == 29
+    assert 'Перерыв' not in markup
+    assert 'Пока мало данных' not in markup
+
+
+def test_progress_sparse_week_and_previews_use_only_supplied_data():
+    week=progress_weekly_metrics({'mood':7,'stress':None},render=False)
+    assert 'Настроение' in week and '7/10' in week and 'Стресс' not in week
+    empty=progress_weekly_metrics({},render=False)
+    assert 'Пока мало данных' in empty and 'None' not in empty
+    achievements=progress_achievements([(str(i),f'Этап {i}',True) for i in range(5)],render=False)
+    assert achievements.count('opora-progress-achievement ') == 3
+    pattern=progress_pattern({'text':'Существующее наблюдение','record_count':4},render=False)
+    assert 'Существующее наблюдение' in pattern and '4' in pattern
+
+
+def test_progress_controls_and_css_are_strictly_scoped():
+    assert progress_navigation_card('Все достижения','Этапы','achievements',key='test',render=False)[2]=='achievements'
+    assert 'opora-progress-summary' in progress_summary(None,None,render=False)
+    assert '[class*="st-key-progress_"]' in DESIGN_SYSTEM_CSS
+    progress_css=DESIGN_SYSTEM_CSS.split('/* Progress presentation',1)[1].split(
+        '/* Home visual rhythm',1)[0]
+    assert 'width:100%!important' in progress_css and 'min-width:0!important' in progress_css
+    assert '100vw' not in progress_css and 'margin:-' not in progress_css
+    assert '[data-testid="stButton"]' not in progress_css

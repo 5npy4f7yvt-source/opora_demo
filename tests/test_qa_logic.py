@@ -1,7 +1,7 @@
 import pytest
 
 from qa_logic import (craving_support_level, home_checkin_label,
-                      home_reminder_preview, weekly_data_message)
+                      home_reminder_preview, progress_day_states, weekly_data_message)
 
 
 @pytest.mark.parametrize("value, expected", [
@@ -45,3 +45,19 @@ def test_home_cta_reflects_todays_checkin_state():
 def test_home_reminders_are_limited_to_three_in_source_order():
     reminders = [(f"0{i}:00", f"План {i}") for i in range(5)]
     assert home_reminder_preview(reminders) == reminders[:3]
+
+
+def test_progress_missing_days_are_not_interpreted_as_relapse():
+    from datetime import date
+    periods=[{'start_date':'2026-08-24','end_date':None,'is_active':1}]
+    states=progress_day_states(periods,[],date(2026,8,26))
+    assert states.count('recorded')==3
+    assert states.count('missing')==27
+    assert 'interrupted' not in states
+
+
+def test_progress_interruption_requires_an_explicit_episode():
+    from datetime import date
+    periods=[{'start_date':'2026-08-24','end_date':None,'is_active':1}]
+    states=progress_day_states(periods,['2026-08-25T20:00:00'],date(2026,8,26))
+    assert states[-2]=='interrupted'

@@ -1,4 +1,5 @@
 """Small, UI-independent rules used by the DEMO application's critical flows."""
+from datetime import date, datetime, timedelta
 
 
 def craving_support_level(craving):
@@ -38,3 +39,18 @@ def home_checkin_label(has_today_checkin):
 def home_reminder_preview(reminders, limit=3):
     """Keep Home a compact preview while preserving the source ordering."""
     return list(reminders)[:limit]
+
+
+def progress_day_states(periods, episode_times, today=None):
+    """Map existing recovery records to 30 visual states without treating absence as use."""
+    today=today or date.today(); first=today-timedelta(days=29)
+    states={first+timedelta(days=offset):'missing' for offset in range(30)}
+    for period in periods:
+        start=max(date.fromisoformat(period['start_date']),first)
+        end=today if period['is_active'] else min(date.fromisoformat(period['end_date']),today)
+        while start<=end:
+            states[start]='recorded'; start+=timedelta(days=1)
+    for value in episode_times:
+        occurred=datetime.fromisoformat(value).date()
+        if occurred in states:states[occurred]='interrupted'
+    return list(states.values())
