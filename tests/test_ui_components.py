@@ -1,8 +1,10 @@
 import math
+import ast
+import inspect
 import pytest
 from icons import ICON_NAMES, icon
 from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, card,
-    display_text, empty_state, hero_image, image_data_uri, metric_card, nav_row,
+    _navigate, display_text, empty_state, hero_image, image_data_uri, metric_card, nav_row,
     resolve_route, screen_header)
 
 def test_missing_values_are_human_friendly():
@@ -21,6 +23,27 @@ def test_five_tab_native_navigation_contract():
     labels=bottom_nav('home',render=False)
     assert labels==tuple(label for label,_,_ in NAV_ITEMS)
     assert len(labels)==5
+
+    assert [item[2] for item in NAV_ITEMS] == [
+        ":material/home:", ":material/monitoring:", ":material/favorite:",
+        ":material/spa:", ":material/person:",
+    ]
+
+def test_navigation_callback_and_bottom_container_regression():
+    navigate_calls = [node.func.attr for node in ast.walk(ast.parse(inspect.getsource(_navigate)))
+                      if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
+    assert "rerun" not in navigate_calls
+
+    source = inspect.getsource(bottom_nav)
+    tree = ast.parse(source)
+    container = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                     and isinstance(node.func, ast.Attribute) and node.func.attr == "container")
+    keywords = {kw.arg: kw.value for kw in container.keywords}
+    assert ast.literal_eval(keywords["key"]) == "bottom_nav"
+    assert ast.literal_eval(keywords["wrap"]) is False
+    button = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Attribute) and node.func.attr == "button")
+    assert "icon" in {kw.arg for kw in button.keywords}
 
 def test_svg_registry_output():
     required={'home','chart','heart','leaf','user','chevron-right','chevron-left','calendar','moon','smile','bolt','shield','phone','map-pin','utensils','bell','settings','download','upload','message','sparkles','check','plus'}
