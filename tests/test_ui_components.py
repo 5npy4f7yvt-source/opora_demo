@@ -268,7 +268,13 @@ def test_progress_controls_and_css_are_strictly_scoped():
         assert f'.st-key-{key}>[data-testid="stVerticalBlock"]' not in progress_css
     assert 'margin-top:2px!important' not in progress_css
     assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0!important' not in progress_css
-    assert 'opora-progress-section-header' in progress_section_header('Раздел',render=False)
+    markup=progress_section_header('Достижения',render=False)
+    assert 'opora-progress-section-header' in markup
+    assert 'role="heading"' in markup
+    assert 'aria-level="2"' in markup
+    assert '<h2' not in markup
+    assert '.opora-progress-section-header{' in progress_css
+    assert 'padding:0!important' in progress_css
 
 
 def test_main_progress_uses_named_sections_without_changing_shared_heading():
