@@ -2279,40 +2279,41 @@ def render_home(demo=False):
         nav_row("Добавить напоминание", "Внутри приложения", "reminders", icon_name="plus")
 
 def render_progress(demo=False):
-    screen_header("Прогресс", "Твой путь складывается из каждого дня.")
-    df=load_checkins(); start=load_sobriety_start_date()
-    with closing(get_conn()) as conn:
-        totals=sobriety_metrics(conn) if start else {'current_days':None,'last_30_days':None}
-        periods=load_periods(conn)
-        episode_times=[row[0] for row in conn.execute("SELECT occurred_at FROM use_episodes").fetchall()]
-        recalculate_patterns(conn)
-        patterns=load_patterns(conn)
-    progress_summary(totals['current_days'],totals['last_30_days'])
+    with st.container(key="main_progress_screen"):
+        screen_header("Прогресс", "Твой путь складывается из каждого дня.")
+        df=load_checkins(); start=load_sobriety_start_date()
+        with closing(get_conn()) as conn:
+            totals=sobriety_metrics(conn) if start else {'current_days':None,'last_30_days':None}
+            periods=load_periods(conn)
+            episode_times=[row[0] for row in conn.execute("SELECT occurred_at FROM use_episodes").fetchall()]
+            recalculate_patterns(conn)
+            patterns=load_patterns(conn)
+        progress_summary(totals['current_days'],totals['last_30_days'])
 
-    section_header("Последние 30 дней")
-    progress_30_day_grid(progress_day_states(periods,episode_times))
+        section_header("Последние 30 дней")
+        progress_30_day_grid(progress_day_states(periods,episode_times))
 
-    section_header("Эта неделя")
-    week_start=pd.Timestamp.now().normalize()-pd.Timedelta(days=6)
-    recent=df[df.created_at>=week_start] if not df.empty else df
-    averages={key:(float(recent[key].mean()) if not recent.empty else None)
-              for key in ('mood','stress','craving','sleep')}
-    progress_weekly_metrics(averages)
-    progress_navigation_card("Недельный отчёт","Подробнее о состоянии за неделю","weekly",key="weekly_report")
+        section_header("Эта неделя")
+        week_start=pd.Timestamp.now().normalize()-pd.Timedelta(days=6)
+        recent=df[df.created_at>=week_start] if not df.empty else df
+        averages={key:(float(recent[key].mean()) if not recent.empty else None)
+                  for key in ('mood','stress','craving','sleep')}
+        progress_weekly_metrics(averages)
+        progress_navigation_card("Недельный отчёт","Подробнее о состоянии за неделю","weekly",key="weekly_report")
 
-    section_header("Достижения")
-    days=totals['current_days'] or 0; checks=len(df)
-    milestones=[("7 дней","Неделя текущей серии",days>=7),
-                ("30 дней","Месяц текущей серии",days>=30),
-                ("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
-    progress_achievements(milestones)
-    progress_navigation_card("Все достижения","Посмотреть значимые этапы","achievements",key="achievements")
+        section_header("Достижения")
+        days=totals['current_days'] or 0; checks=len(df)
+        milestones=[("7 дней","Неделя текущей серии",days>=7),
+                    ("30 дней","Месяц текущей серии",days>=30),
+                    ("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
+        progress_achievements(milestones)
+        progress_navigation_card("Все достижения","Посмотреть значимые этапы","achievements",key="achievements")
 
-    section_header("Личные закономерности")
-    confirmed=[item for item in patterns if item['status']=='confirmed']
-    pending=[item for item in patterns if item['status']=='pending']
-    progress_pattern((confirmed or pending or [None])[0])
-    progress_navigation_card("Все закономерности","Подтвердить или отклонить наблюдения","patterns",key="patterns")
+        section_header("Личные закономерности")
+        confirmed=[item for item in patterns if item['status']=='confirmed']
+        pending=[item for item in patterns if item['status']=='pending']
+        progress_pattern((confirmed or pending or [None])[0])
+        progress_navigation_card("Все закономерности","Подтвердить или отклонить наблюдения","patterns",key="patterns")
 
 
 def render_statistics():

@@ -259,3 +259,6 @@ def test_progress_controls_and_css_are_strictly_scoped():
     assert 'width:100%!important' in progress_css and 'min-width:0!important' in progress_css
     assert '100vw' not in progress_css and 'margin:-' not in progress_css
     assert '[data-testid="stButton"]' not in progress_css
+    assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0}' in progress_css
+    assert ':has(.opora-screen-header){margin-bottom:16px}' in progress_css
+    assert ':has(.opora-section-header){margin:20px 0 8px}' in progress_css
