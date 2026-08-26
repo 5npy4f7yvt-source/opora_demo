@@ -2301,10 +2301,16 @@ def render_home(demo=False):
     stress = values["stress"] if values is not None else None
     sleep = values["sleep"] if values is not None else None
     metric_grid(
-        metric_card("Настроение", format_home_metric(mood), "mood", surface="accent", render=False),
-        metric_card("Стресс", format_home_metric(stress), "bolt", surface="warning", render=False),
-        metric_card("Тяга", format_home_metric(craving), "favorite", surface="alert" if support_level == "high" else "soft", render=False),
-        metric_card("Сон", format_home_metric(sleep, sleep=True), "bedtime", surface="info", render=False),
+        metric_card("Настроение", format_home_metric(mood), "mood", render=False),
+        metric_card("Стресс", format_home_metric(stress), "bolt", render=False),
+        metric_card(
+            "Тяга",
+            format_home_metric(craving),
+            "favorite",
+            surface="alert" if support_level == "high" else "standard",
+            render=False,
+        ),
+        metric_card("Сон", format_home_metric(sleep, sleep=True), "bedtime", render=False),
     )
     checkin_label = "Изменить состояние" if values is not None else "Отметить состояние"
     nav_row(checkin_label, "Короткая отметка настроения, стресса, тяги и сна", "checkin",
