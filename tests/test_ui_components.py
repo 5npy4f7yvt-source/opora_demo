@@ -52,7 +52,7 @@ def test_navigation_callback_and_bottom_container_regression():
     button = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Attribute) and node.func.attr == "button")
     button_keywords = {kw.arg: kw.value for kw in button.keywords}
-    assert "icon" in button_keywords
+    assert "icon" not in button_keywords
     assert ast.literal_eval(button_keywords["width"]) == "stretch"
 
     horizontal_rule = DESIGN_SYSTEM_CSS.split(
@@ -63,14 +63,18 @@ def test_navigation_callback_and_bottom_container_regression():
     assert 'gap:0!important' in horizontal_rule
 
     button_rule = DESIGN_SYSTEM_CSS.split('.st-key-bottom_nav button{', 1)[1].split('}', 1)[0]
-    assert 'display:grid!important' in button_rule
-    assert 'grid-template-rows:28px 14px' in button_rule
+    assert 'display:flex!important' in button_rule
+    assert 'flex-direction:column!important' in button_rule
+    assert 'grid-template-rows' not in button_rule
+    assert 'display:contents' not in DESIGN_SYSTEM_CSS
     label_rule = DESIGN_SYSTEM_CSS.split(
         '.st-key-bottom_nav button [data-testid="stMarkdownContainer"]', 1)[1].split('}', 1)[0]
-    assert 'grid-row:2' in label_rule
-    icon_rule = DESIGN_SYSTEM_CSS.split(
-        '.st-key-bottom_nav button [data-testid="stIconMaterial"]', 1)[1].split('}', 1)[0]
-    assert 'grid-row:1' in icon_rule
+    assert 'display:block!important' in label_rule
+    for route in ('home', 'progress', 'support', 'care', 'about'):
+        selector = f'.st-key-bottom_nav_{route} button:before'
+        assert selector in DESIGN_SYSTEM_CSS
+        icon_rule = DESIGN_SYSTEM_CSS.split(selector + '{', 1)[1].split('}', 1)[0]
+        assert 'mask-image:url("data:image/svg+xml,' in icon_rule
 
 
 def test_installed_columns_supports_fixed_five_slot_navigation():
@@ -80,19 +84,24 @@ def test_installed_columns_supports_fixed_five_slot_navigation():
     assert signature.parameters["wrap"].default is True
 
 
-def test_nav_rows_use_fixed_grid_rails_and_explicit_title_markup():
+def test_nav_rows_use_stable_outer_flex_and_inner_grid_with_plain_text():
     rule = DESIGN_SYSTEM_CSS.split('[class*="st-key-navrow_"] button{', 1)[1].split('}', 1)[0]
-    assert 'display:grid!important' in rule
-    assert 'grid-template-columns:32px minmax(0,1fr) 18px' in rule
+    assert 'display:flex!important' in rule
+    assert 'display:grid' not in rule
+    inner_rule = DESIGN_SYSTEM_CSS.split(
+        '[class*="st-key-navrow_"] button>div{', 1)[1].split('}', 1)[0]
+    assert 'display:grid!important' in inner_rule
+    assert 'grid-template-columns:32px minmax(0,1fr)' in inner_rule
     icon_rule = DESIGN_SYSTEM_CSS.split(
         '[class*="st-key-navrow_"] button [data-testid="stIconMaterial"]', 1)[1].split('}', 1)[0]
-    assert 'grid-column:1' in icon_rule and 'width:32px!important' in icon_rule
+    assert 'width:32px!important' in icon_rule and 'height:32px!important' in icon_rule
     text_rule = DESIGN_SYSTEM_CSS.split(
         '[class*="st-key-navrow_"] button [data-testid="stMarkdownContainer"]', 1)[1].split('}', 1)[0]
-    assert 'grid-column:2' in text_rule and 'min-width:0!important' in text_rule
+    assert 'width:100%' in text_rule and 'min-width:0!important' in text_rule
     assert '::first-line' not in DESIGN_SYSTEM_CSS
     source = inspect.getsource(nav_row)
-    assert "f'**{title_text}**'" in source
+    assert "**" not in source
+    assert "label=title_text+(f'\\n{display_text(subtitle)}' if subtitle else '')" in source
 
 def test_shared_material_icons_are_supported_by_streamlit():
     from streamlit.material_icon_names import ALL_MATERIAL_ICONS
