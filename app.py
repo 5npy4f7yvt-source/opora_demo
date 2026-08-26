@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from ui_components import card, empty_state, inject_design_system
+from ui_components import action_row, card, empty_state, inject_design_system
 
 from patterns import (confirmed_patterns_payload, create_patterns_table,
                       load_patterns, recalculate_patterns, set_pattern_status)
@@ -2261,7 +2261,7 @@ def render_home(demo=False):
         support_actions("home_high")
     start = load_sobriety_start_date()
     if snap:
-        card("текущая серия", "27 из последних 30 дней без употребления", "24 дня", hero=True)
+        card("дня в текущей серии", "27 из последних 30 дней без употребления", "24", hero=True)
     elif start:
         with closing(get_conn()) as conn: metrics = sobriety_metrics(conn)
         extra = f"{metrics['last_30_days']} из последних 30 дней без употребления" if metrics["previous_days"] is not None else "Твой путь — больше, чем одно число"
@@ -2273,10 +2273,13 @@ def render_home(demo=False):
                 started = st.date_input("Дата начала", max_value=date.today())
                 if st.form_submit_button("Сохранить дату", use_container_width=True):
                     save_sobriety_start_date(started); st.rerun()
-    st.subheader("Как ты сегодня?")
+    st.subheader("Сегодня")
     if snap or latest is not None:
         values = snap or latest
-        card("Состояние отмечено", f"Настроение {int(values['mood'])}/10 · Стресс {int(values['stress'])}/10 · Тяга {int(values['craving'])}/10")
+        cols = st.columns(3)
+        for col, label, value in zip(cols, ("Настроение", "Стресс", "Тяга"),
+                                     (values["mood"], values["stress"], values["craving"])):
+            col.metric(label, int(value))
         with st.expander("Изменить"):
             render_checkin_form("edit_today_checkin")
     else:
@@ -2285,7 +2288,7 @@ def render_home(demo=False):
     if support_level == "medium":
         st.info("Тяга сейчас заметна. Личный план и поддержка доступны прямо здесь.")
         support_actions("home_medium")
-    st.subheader("Почему сегодня стоит продолжать")
+    st.subheader("Почему я продолжаю")
     reasons = load_sobriety_reasons()
     reason = snap["reason"] if snap else daily_reason(reasons)
     if reason: card(f"Ты писал, что хочешь {reason.rstrip('.')}.", "Сегодня достаточно сделать ещё один небольшой шаг.")
@@ -2299,7 +2302,7 @@ def render_home(demo=False):
         reminders = load_reminders(); today = str(date.today())
         upcoming = [f"{r.reminder_time} · {r.title}" for r in reminders.itertuples() if str(r.reminder_date)==today and not r.done][:3]
     if upcoming:
-        for item in upcoming[:3]: card(item)
+        for item in upcoming[:3]: st.markdown(f"**{item}**")
     else: empty_state("День пока свободен", "Добавь только те напоминания, которые действительно поддерживают тебя.")
     if st.button("Все напоминания", use_container_width=True): navigate("care")
 
@@ -2310,24 +2313,23 @@ def support_actions(key):
 
 
 def render_progress(demo=False):
-    st.header("Твой прогресс")
+    st.header("Прогресс")
     df = pd.DataFrame() if demo else load_checkins(); snap = demo_snapshot() if demo else None
     start = load_sobriety_start_date()
     days = snap["days"] if snap else (sobriety_days(start) if start else "—")
     week_count = snap["checkins_week"] if snap else (len(df[df.created_at >= pd.Timestamp.now().normalize()-pd.Timedelta(days=6)]) if not df.empty else 0)
+    last30 = snap["last30"] if snap else "—"
+    card("дня в текущей серии", f"{last30} / 30 дней без употребления",
+         value=days, hero=True)
+    st.subheader("Моя неделя")
     cols=st.columns(2)
-    with cols[0]: card("текущая серия", value=f"{days} дней" if isinstance(days,int) else days)
-    with cols[1]: card("check-in за неделю", value=week_count)
+    with cols[0]: card("check-in за неделю", value=week_count)
     cols=st.columns(2)
     with cols[0]: card("динамика тяги", "Сравнение появится после двух недель", value="↓" if demo else "—")
     with cols[1]: card("сложных момента с поддержкой", value=snap["sos"] if snap else len(load_completed_sos_entries()))
-    with st.expander("Моя неделя"):
-        if st.button("Открыть недельный обзор", use_container_width=True): navigate("weekly")
-    with st.expander("Мои закономерности"):
-        if demo: st.write("Высокая тяга чаще отмечалась вечером. Наблюдение основано на фиктивных demo-записях.")
-        else: render_personal_patterns()
-    with st.expander("Что мне помогает"):
-        if st.button("Открыть наблюдения", use_container_width=True): navigate("helps")
+    if action_row("Что мне помогает", "Личные наблюдения", "progress_helps"): navigate("helps")
+    if action_row("Мои закономерности", "Повторяющиеся ситуации", "progress_patterns"): navigate("profile")
+    if action_row("Недельный отчёт", "Короткий обзор недели", "progress_weekly"): navigate("weekly")
     with st.expander("История"):
         st.write("История сохраняет прошлые периоды без удаления или обнуления данных.")
     with st.expander("Подробная статистика"):
@@ -2336,28 +2338,28 @@ def render_progress(demo=False):
 
 
 def render_support_hub():
-    st.header("Какая помощь тебе сейчас нужна?")
+    st.header("Помощь")
+    st.caption("Выбери, какая поддержка нужна тебе сейчас.")
     options=[("Мне сейчас тяжело","Спокойный SOS-сценарий","sos"),
              ("Поговорить с человеком","Мои люди и консультант","human_help"),
              ("Найти профессиональную помощь","Программы и специалисты","find_help"),
-             ("Медицинская помощь","Клиники, детокс и стационар","medical_help")]
+             ("Медицинская помощь","Клиники и медицинская поддержка","medical_help")]
     for i,(title,body,page) in enumerate(options):
-        card(title,body)
-        if st.button("Открыть",key=f"support_{i}",use_container_width=True): navigate(page)
-    card("Горячая линия", "Настоящие линии появятся после проверки для выбранной страны.", badge="Скоро")
-    card("Я употребил", "Безопасный и нейтральный сценарий: сначала проверим самочувствие.")
-    if st.button("Открыть безопасный сценарий", use_container_width=True):
+        if action_row(title, body, f"support_{i}", kind="primary" if i == 0 else "secondary"): navigate(page)
+    action_row("Горячая линия · Скоро", "Проверенные контакты появятся позже", "hotline_soon", disabled=True)
+    if action_row("Я употребил", "Безопасный сценарий без осуждения", "post_use_row"):
         st.session_state.post_use_step="safety"; navigate("post_use")
 
 
 def render_care():
-    st.header("Забота о себе")
+    st.header("Забота")
+    st.caption("Небольшие действия, которые поддерживают восстановление.")
     items=[("Питание","Небольшие отметки без оценок и норм","nutrition"),
            ("Мой план","Причины, триггеры и действия","plan"),
-           ("Личные причины","То, ради чего важно продолжать","plan")]
+           ("Личные причины","То, ради чего важно продолжать","plan"),
+           ("Напоминания","Мой план на сегодня","care")]
     for i,(title,body,page) in enumerate(items):
-        card(title,body)
-        if st.button("Открыть",key=f"care_{i}",use_container_width=True): navigate(page)
+        if page != "care" and action_row(title,body,f"care_{i}"): navigate(page)
     st.subheader("Напоминания")
     with st.expander("Добавить напоминание"):
         with st.form("care_reminder"):
@@ -2374,20 +2376,46 @@ def render_care():
 
 
 def render_about():
-    st.header("Обо мне"); st.subheader("Мой профиль восстановления")
+    st.header("Я"); st.caption("Мой профиль восстановления")
     plan=load_sobriety_plan() or {"triggers":[],"helpful_actions":[],"contacts":[]}
     summaries=[("Мои цели",len(load_profile_items("goals"))), ("Мои причины",len(load_sobriety_reasons())),
                ("Мои триггеры",len(plan["triggers"])), ("Мне помогает",len(plan["helpful_actions"])),
                ("Мои люди",len(plan["contacts"]))]
+    st.subheader("Моё восстановление")
     for i,(title,count) in enumerate(summaries):
-        card(title, f"{count} записей · →")
-        if st.button("Редактировать",key=f"profile_card_{i}",use_container_width=True): navigate("profile")
+        if action_row(title, str(count), f"profile_card_{i}"): navigate("profile")
     with st.expander("Мои настройки поддержки"):
         st.write("Все настройки необязательны и могут заполняться постепенно.")
     card("Персональный помощник", "Опора сможет учитывать то, что помогает именно тебе, твои цели и состояние.", badge="Скоро")
     if st.button("Посмотреть demo-диалог", use_container_width=True): navigate("ai")
     with st.expander("Приватность"):
         st.write("Данные этой demo-версии хранятся локально. AI сейчас не подключён, и данные не отправляются AI. Данные профиля можно удалить в редакторе профиля. Будущие внешние функции потребуют отдельного согласия.")
+    st.subheader("Демо")
+    if action_row("Режим демонстрации", "Настройки фиктивных данных", "demo_settings_row"):
+        navigate("demo_settings")
+
+
+def render_demo_settings():
+    if st.button("← Назад", key="demo_back"): navigate("about")
+    st.header("Настройки демо")
+    st.subheader("Режим демонстрации")
+    enabled = st.toggle("Demo mode", value=st.session_state.get("demo_mode", False),
+                        key="demo_settings_toggle")
+    if enabled != (get_setting("demo_mode", "0") == "1"):
+        set_setting("demo_mode", int(enabled)); st.session_state.demo_mode = enabled
+    st.caption("Используются фиктивные данные для презентации. Они не смешиваются с вашими локальными данными.")
+    if st.button("Сбросить демо-данные", use_container_width=True):
+        disable_demo_mode(); st.success("Демо-данные сброшены"); st.rerun()
+
+
+def render_bottom_navigation(active):
+    items = [("⌂\nСегодня", "home"), ("▥\nПрогресс", "progress"),
+             ("♡\nПомощь", "support"), ("○\nЗабота", "care"), ("⌾\nЯ", "about")]
+    with st.container(key="bottom_nav"):
+        cols = st.columns(5)
+        for col, (label, page) in zip(cols, items):
+            if col.button(label, key=f"nav_{page}", type="primary" if active == page else "secondary"):
+                navigate(page)
 
 
 init_db()
@@ -2396,32 +2424,19 @@ if "page" not in st.session_state: st.session_state.page="home"
 if get_setting("onboarding_complete") != "1":
     render_onboarding(); st.stop()
 
-with st.sidebar:
-    st.markdown("### Опора")
-    if "demo_toggle" not in st.session_state:
-        st.session_state.demo_toggle = get_setting("demo_mode", "0") == "1"
-    demo_mode=st.toggle("Demo mode",key="demo_toggle",help="Использует только фиктивный снимок данных и не меняет локальный профиль.")
-    persisted_demo_mode = get_setting("demo_mode", "0") == "1"
-    if demo_mode != persisted_demo_mode:
-        set_setting("demo_mode", int(demo_mode))
-    st.session_state.demo_mode=demo_mode
-    if demo_mode:
-        st.info("Фиктивный профиль для показа. Не смешивается с локальными данными.")
-        st.button("Сбросить demo-данные", use_container_width=True,
-                  on_click=disable_demo_mode)
+demo_mode = get_setting("demo_mode", "0") == "1"
+st.session_state.demo_mode = demo_mode
 
 main_pages={"home","progress","support","care","about"}
 if st.session_state.page in main_pages:
-    labels={"Главная":"home","Прогресс":"progress","Поддержка":"support","Забота":"care","Я":"about"}
-    current=next(k for k,v in labels.items() if v==st.session_state.page)
-    selected=st.radio("Основная навигация",list(labels),index=list(labels).index(current),horizontal=True,label_visibility="collapsed")
-    if labels[selected] != st.session_state.page: navigate(labels[selected])
     {"home":render_home,"progress":render_progress,"support":render_support_hub,"care":render_care,"about":render_about}[st.session_state.page](demo_mode) if st.session_state.page in {"home","progress"} else {"support":render_support_hub,"care":render_care,"about":render_about}[st.session_state.page]()
+    render_bottom_navigation(st.session_state.page)
     st.stop()
 
 routes={"sos":render_sos,"plan":render_sobriety_plan,"profile":render_profile,"helps":render_helps,
  "weekly":render_weekly,"nutrition":render_nutrition,"ai":render_ai_assistant,"human_help":render_human_help,
  "post_use":render_post_use,"find_help":render_find_help,"help_detail":render_help_detail,
  "saved_help":render_saved_help,"help_guide":render_help_guide,"medical_help":render_medical_help,
- "medical_detail":render_medical_detail,"medical_emergency":render_medical_emergency}
+ "medical_detail":render_medical_detail,"medical_emergency":render_medical_emergency,
+ "demo_settings":render_demo_settings}
 routes.get(st.session_state.page,render_home)()
