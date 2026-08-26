@@ -14,6 +14,7 @@ from ui_components import (
     MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, action_row, bottom_nav, card,
     empty_state, format_home_metric, hero_image, info_card, inject_design_system,
     home_primary_action, home_reason_card, home_section_header, home_support_action,
+    hub_action_card, hub_card_group, hub_screen, hub_section,
     metric_card, metric_grid, nav_row, reminder_rows,
     progress_30_day_grid, progress_achievements, progress_navigation_card,
     progress_pattern, progress_summary, progress_weekly_metrics,
@@ -2194,95 +2195,93 @@ def _home_header(greeting):
 
 
 def render_home(demo=False):
-    hour = datetime.now().hour
-    greeting = "Доброе утро" if hour < 12 else ("Добрый день" if hour < 18 else "Добрый вечер")
-    _home_header(greeting)
+    with hub_screen("home"):
+        hour = datetime.now().hour
+        greeting = "Доброе утро" if hour < 12 else ("Добрый день" if hour < 18 else "Добрый вечер")
+        _home_header(greeting)
 
-    # Demo is an isolated presentation snapshot; real mode only reads persisted rows.
-    snap = demo_snapshot() if demo else None
-    df = pd.DataFrame() if demo else load_checkins()
-    latest = df.iloc[-1] if not df.empty and df.iloc[-1]["created_at"].date() == date.today() else None
-    values = snap or latest
-    craving = int(values["craving"]) if values is not None else None
-    support_level = craving_support_level(craving) if craving is not None else "regular"
+        # Demo is an isolated presentation snapshot; real mode only reads persisted rows.
+        snap = demo_snapshot() if demo else None
+        df = pd.DataFrame() if demo else load_checkins()
+        latest = df.iloc[-1] if not df.empty and df.iloc[-1]["created_at"].date() == date.today() else None
+        values = snap or latest
+        craving = int(values["craving"]) if values is not None else None
+        support_level = craving_support_level(craving) if craving is not None else "regular"
 
-    if snap:
-        current_days, last_30 = snap["days"], snap["last30"]
-    else:
-        start = load_sobriety_start_date()
-        if start:
-            with closing(get_conn()) as conn:
-                progress = sobriety_metrics(conn)
-            current_days, last_30 = progress["current_days"], progress["last_30_days"]
+        if snap:
+            current_days, last_30 = snap["days"], snap["last30"]
         else:
-            current_days = last_30 = None
+            start = load_sobriety_start_date()
+            if start:
+                with closing(get_conn()) as conn:
+                    progress = sobriety_metrics(conn)
+                current_days, last_30 = progress["current_days"], progress["last_30_days"]
+            else:
+                current_days = last_30 = None
 
-    if current_days is None:
-        hero_image("Твой путь начинается с первого шага",
-                   "Укажи дату начала, когда будешь готов.", image="home_progress.webp", home=True)
-        with st.expander("Указать дату начала"):
-            with st.form("home_start_date"):
-                started = st.date_input("Дата начала", max_value=date.today())
-                if st.form_submit_button("Сохранить дату", use_container_width=True):
-                    save_sobriety_start_date(started); st.rerun()
-    else:
-        hero_image("дня в текущей серии", f"{last_30} из последних 30 дней без употребления",
-                   image="home_progress.webp", position="center", value=current_days, home=True)
+        if current_days is None:
+            hero_image("Твой путь начинается с первого шага",
+                       "Укажи дату начала, когда будешь готов.", image="home_progress.webp", home=True)
+            with st.expander("Указать дату начала"):
+                with st.form("home_start_date"):
+                    started = st.date_input("Дата начала", max_value=date.today())
+                    if st.form_submit_button("Сохранить дату", use_container_width=True):
+                        save_sobriety_start_date(started); st.rerun()
+        else:
+            hero_image("дня в текущей серии", f"{last_30} из последних 30 дней без употребления",
+                       image="home_progress.webp", position="center", value=current_days, home=True)
 
-    home_section_header("Как ты сегодня?")
-    mood = values["mood"] if values is not None else None
-    stress = values["stress"] if values is not None else None
-    sleep = values["sleep"] if values is not None else None
-    metric_grid(
-        metric_card("Настроение", format_home_metric(mood), "mood", render=False),
-        metric_card("Стресс", format_home_metric(stress), "bolt", render=False),
-        metric_card(
-            "Тяга",
-            format_home_metric(craving),
-            "favorite",
-            surface="alert" if support_level == "high" else "standard",
-            render=False,
-        ),
-        metric_card("Сон", format_home_metric(sleep, sleep=True), "bedtime", render=False),
-        home=True,
-    )
-    checkin_label = home_checkin_label(values is not None)
-    home_primary_action(checkin_label, "checkin")
+        home_section_header("Как ты сегодня?")
+        mood = values["mood"] if values is not None else None
+        stress = values["stress"] if values is not None else None
+        sleep = values["sleep"] if values is not None else None
+        metric_grid(
+            metric_card("Настроение", format_home_metric(mood), "mood", render=False),
+            metric_card("Стресс", format_home_metric(stress), "bolt", render=False),
+            metric_card(
+                "Тяга",
+                format_home_metric(craving),
+                "favorite",
+                surface="alert" if support_level == "high" else "standard",
+                render=False,
+            ),
+            metric_card("Сон", format_home_metric(sleep, sleep=True), "bedtime", render=False),
+            home=True,
+        )
+        checkin_label = home_checkin_label(values is not None)
+        home_primary_action(checkin_label, "checkin")
 
-    reason = snap["reason"] if snap else daily_reason(load_sobriety_reasons())
-    if reason:
-        home_reason_card(f"«{str(reason).strip().rstrip('.')}».")
-    else:
-        home_reason_card("Добавь то, ради чего хочешь продолжать.")
-        nav_row("Добавить причину", "Сохранить личную опору", "plan", icon_name="plus")
+        reason = snap["reason"] if snap else daily_reason(load_sobriety_reasons())
+        if reason:
+            home_reason_card(f"«{str(reason).strip().rstrip('.')}».")
+        else:
+            home_reason_card("Добавь то, ради чего хочешь продолжать.")
+            nav_row("Добавить причину", "Сохранить личную опору", "plan", icon_name="plus")
 
-    home_support_action("Мне сейчас тяжело", "Быстрые шаги, чтобы пережить этот момент", "sos",
-                        icon_name="shield", tone="coral")
-    home_support_action("Поговорить с человеком", "Связаться с человеком, которому доверяешь", "human_help",
-                        icon_name="phone", tone="blue")
+        home_support_action("Мне сейчас тяжело", "Быстрые шаги, чтобы пережить этот момент", "sos",
+                            icon_name="shield", tone="coral")
+        home_support_action("Поговорить с человеком", "Связаться с человеком, которому доверяешь", "human_help",
+                            icon_name="phone", tone="blue")
 
-    if snap:
-        today_reminders = snap["reminders"]
-        reminder_count = len(today_reminders)
-    else:
-        reminders = load_reminders()
-        today = date.today().isoformat()
-        today_rows = reminders[(reminders["reminder_date"].astype(str) == today) & (reminders["done"] == 0)]
-        reminder_count = len(today_rows)
-        today_reminders = [(str(row.reminder_time)[:5], row.title) for row in today_rows.head(3).itertuples()]
-    home_section_header("Сегодня", action="Все", action_route="reminders")
-    if today_reminders:
-        reminder_rows(home_reminder_preview(today_reminders), home=True)
-    else:
-        card("Сегодня пока ничего не запланировано", "Можно добавить одно поддерживающее действие.", surface="soft")
-    if reminder_count == 0:
-        nav_row("Добавить напоминание", "Внутри приложения", "reminders", icon_name="plus")
+        if snap:
+            today_reminders = snap["reminders"]
+            reminder_count = len(today_reminders)
+        else:
+            reminders = load_reminders()
+            today = date.today().isoformat()
+            today_rows = reminders[(reminders["reminder_date"].astype(str) == today) & (reminders["done"] == 0)]
+            reminder_count = len(today_rows)
+            today_reminders = [(str(row.reminder_time)[:5], row.title) for row in today_rows.head(3).itertuples()]
+        home_section_header("Сегодня", action="Все", action_route="reminders")
+        if today_reminders:
+            reminder_rows(home_reminder_preview(today_reminders), home=True)
+        else:
+            card("Сегодня пока ничего не запланировано", "Можно добавить одно поддерживающее действие.", surface="soft")
+        if reminder_count == 0:
+            nav_row("Добавить напоминание", "Внутри приложения", "reminders", icon_name="plus")
 
 def render_progress(demo=False):
-    with st.container(
-        key="main_progress_screen",
-        gap=None,
-    ):
+    with hub_screen("progress"):
         screen_header("Прогресс", "Твой путь складывается из каждого дня.")
         df=load_checkins(); start=load_sobriety_start_date()
         with closing(get_conn()) as conn:
@@ -2292,41 +2291,31 @@ def render_progress(demo=False):
             recalculate_patterns(conn)
             patterns=load_patterns(conn)
         progress_summary(totals['current_days'],totals['last_30_days'])
-        st.space(12)
-        progress_section_header("Последние 30 дней")
-        st.space(8)
-        progress_30_day_grid(progress_day_states(periods,episode_times))
+
+        with hub_section("Последние 30 дней",key="progress_last30"):
+            progress_30_day_grid(progress_day_states(periods,episode_times))
 
         week_start=pd.Timestamp.now().normalize()-pd.Timedelta(days=6)
         recent=df[df.created_at>=week_start] if not df.empty else df
         averages={key:(float(recent[key].mean()) if not recent.empty else None)
                   for key in ('mood','stress','craving','sleep')}
-        st.space(12)
-        progress_section_header("Эта неделя")
-        st.space(8)
-        progress_weekly_metrics(averages)
-        st.space(8)
-        progress_navigation_card("Недельный отчёт","Подробнее о состоянии за неделю","weekly",key="weekly_report")
+        with hub_section("Эта неделя",key="progress_week"):
+            progress_weekly_metrics(averages)
+            progress_navigation_card("Недельный отчёт","Подробнее о состоянии за неделю","weekly",key="weekly_report")
 
         days=totals['current_days'] or 0; checks=len(df)
         milestones=[("7 дней","Неделя текущей серии",days>=7),
                     ("30 дней","Месяц текущей серии",days>=30),
                     ("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
-        st.space(12)
-        progress_section_header("Достижения")
-        st.space(8)
-        progress_achievements(milestones)
-        st.space(8)
-        progress_navigation_card("Все достижения","Посмотреть значимые этапы","achievements",key="achievements")
+        with hub_section("Достижения",key="progress_achievements"):
+            progress_achievements(milestones)
+            progress_navigation_card("Все достижения","Посмотреть значимые этапы","achievements",key="achievements")
 
         confirmed=[item for item in patterns if item['status']=='confirmed']
         pending=[item for item in patterns if item['status']=='pending']
-        st.space(12)
-        progress_section_header("Личные закономерности")
-        st.space(8)
-        progress_pattern((confirmed or pending or [None])[0])
-        st.space(8)
-        progress_navigation_card("Все закономерности","Подтвердить или отклонить наблюдения","patterns",key="patterns")
+        with hub_section("Личные закономерности",key="progress_patterns"):
+            progress_pattern((confirmed or pending or [None])[0])
+            progress_navigation_card("Все закономерности","Подтвердить или отклонить наблюдения","patterns",key="patterns")
 
 
 def render_statistics():
@@ -2353,23 +2342,25 @@ def render_patterns_page():
 
 
 def render_support_hub():
-    screen_header("Помощь", "Выбери поддержку, которая нужна сейчас")
-    nav_row("Поговорить с человеком", "Мои люди поддержки и консультация", "human_help", icon_name="phone", tone="blue")
-    nav_row("Найти лечение", "Демо-каталог программ и специалистов", "find_help", icon_name="heart")
-    nav_row("Медицинская помощь рядом", "Демо-карта и каталог", "medical_help", icon_name="hospital")
-    nav_row("Мои люди поддержки", "Сохранённые контакты", "human_help", icon_name="group")
-    section_header("Если прямо сейчас тяжело")
-    nav_row("SOS", "Короткие безопасные шаги", "sos", icon_name="shield", tone="coral")
-    nav_row("Я употребил", "Поддержка без стыда и обнуления прогресса", "post_use", icon_name="heart", tone="coral")
+    with hub_screen("support"):
+        screen_header("Помощь", "Выбери поддержку, которая нужна сейчас")
+        nav_row("Поговорить с человеком", "Мои люди поддержки и консультация", "human_help", icon_name="phone", tone="blue")
+        nav_row("Найти лечение", "Демо-каталог программ и специалистов", "find_help", icon_name="heart")
+        nav_row("Медицинская помощь рядом", "Демо-карта и каталог", "medical_help", icon_name="hospital")
+        nav_row("Мои люди поддержки", "Сохранённые контакты", "human_help", icon_name="group")
+        section_header("Если прямо сейчас тяжело")
+        nav_row("SOS", "Короткие безопасные шаги", "sos", icon_name="shield", tone="coral")
+        nav_row("Я употребил", "Поддержка без стыда и обнуления прогресса", "post_use", icon_name="heart", tone="coral")
 
 
 def render_care():
-    screen_header("Забота", "Небольшие действия для повседневной опоры")
-    nav_row("Питание", "Вода и приёмы пищи сегодня", "nutrition", icon_name="restaurant")
-    nav_row("Мой план", "Действия, триггеры и люди", "plan", icon_name="checklist")
-    nav_row("Личные причины", "То, ради чего важно продолжать", "profile", icon_name="heart")
-    nav_row("Напоминания", "Планы внутри приложения", "reminders", icon_name="bell")
-    nav_row("Мотивация дня", "Одна короткая мысль", "motivation", icon_name="sparkles")
+    with hub_screen("care"):
+        screen_header("Забота", "Небольшие действия для повседневной опоры")
+        nav_row("Питание", "Вода и приёмы пищи сегодня", "nutrition", icon_name="restaurant")
+        nav_row("Мой план", "Действия, триггеры и люди", "plan", icon_name="checklist")
+        nav_row("Личные причины", "То, ради чего важно продолжать", "profile", icon_name="heart")
+        nav_row("Напоминания", "Планы внутри приложения", "reminders", icon_name="bell")
+        nav_row("Мотивация дня", "Одна короткая мысль", "motivation", icon_name="sparkles")
 
 
 def render_reminders():
@@ -2394,12 +2385,13 @@ def render_motivation():
 
 
 def render_about():
-    screen_header("Я", "Профиль восстановления и настройки")
-    nav_row("Профиль восстановления", "Цели, причины и личная поддержка", "profile", icon_name="user")
-    nav_row("Мои достижения", "Значимые этапы пути", "achievements", icon_name="trophy")
-    nav_row("Настройки", "Приватность, данные и приложение", "settings", icon_name="settings")
-    nav_row("Ещё", "Экспорт, импорт и поддержка", "more", icon_name="apps")
-    nav_row("Демо / презентация", "Изолированные фиктивные данные", "demo_settings", icon_name="science")
+    with hub_screen("about"):
+        screen_header("Я", "Профиль восстановления и настройки")
+        nav_row("Профиль восстановления", "Цели, причины и личная поддержка", "profile", icon_name="user")
+        nav_row("Мои достижения", "Значимые этапы пути", "achievements", icon_name="trophy")
+        nav_row("Настройки", "Приватность, данные и приложение", "settings", icon_name="settings")
+        nav_row("Ещё", "Экспорт, импорт и поддержка", "more", icon_name="apps")
+        nav_row("Демо / презентация", "Изолированные фиктивные данные", "demo_settings", icon_name="science")
 
 
 def render_settings():
