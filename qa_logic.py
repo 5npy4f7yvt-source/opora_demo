@@ -1,0 +1,21 @@
+"""Small, UI-independent rules used by the DEMO application's critical flows."""
+
+
+def craving_support_level(craving):
+    """Return one non-overlapping support band for a 0–10 craving value."""
+    if not 0 <= craving <= 10:
+        raise ValueError("craving must be between 0 and 10")
+    if craving >= 8:
+        return "high"
+    if craving >= 4:
+        return "medium"
+    return "regular"
+
+
+def weekly_data_message(checkin_count, sos_count):
+    """Explain sparse weekly data rather than treating it as an error."""
+    if checkin_count == 0 and sos_count == 0:
+        return "За этот период записей пока нет."
+    if checkin_count < 2 and sos_count == 0:
+        return "Пока недостаточно данных для полноценного отчёта."
+    return ""
