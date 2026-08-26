@@ -263,7 +263,10 @@ def test_progress_controls_and_css_are_strictly_scoped():
     assert '.st-key-progress_last30_section' in progress_css
     assert 'margin:20px 0 0!important' not in progress_css
     assert '.st-key-progress_patterns_section{width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important}' in progress_css
-    assert 'gap:8px!important;row-gap:8px!important' in progress_css
+    for key in ('progress_last30_section','progress_week_section',
+                'progress_achievements_section','progress_patterns_section'):
+        assert f'.st-key-{key}>[data-testid="stVerticalBlock"]' not in progress_css
+    assert 'margin-top:2px!important' not in progress_css
     assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0!important' not in progress_css
     assert 'opora-progress-section-header' in progress_section_header('Раздел',render=False)
 
@@ -273,7 +276,8 @@ def test_main_progress_uses_named_sections_without_changing_shared_heading():
     source=inspect.getsource(app.render_progress)
     for key in ('progress_last30_section','progress_week_section',
                 'progress_achievements_section','progress_patterns_section'):
-        assert f'key="{key}"' in source
+        assert f'key="{key}",\n            gap=8,' in source
+    assert 'key="main_progress_screen",\n        gap=10,' in source
     assert 'progress_section_header(' in source
     shared=inspect.getsource(section_header)
     assert 'opora-section-header' in shared

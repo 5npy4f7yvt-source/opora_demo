@@ -2279,7 +2279,10 @@ def render_home(demo=False):
         nav_row("Добавить напоминание", "Внутри приложения", "reminders", icon_name="plus")
 
 def render_progress(demo=False):
-    with st.container(key="main_progress_screen"):
+    with st.container(
+        key="main_progress_screen",
+        gap=10,
+    ):
         screen_header("Прогресс", "Твой путь складывается из каждого дня.")
         df=load_checkins(); start=load_sobriety_start_date()
         with closing(get_conn()) as conn:
@@ -2290,7 +2293,10 @@ def render_progress(demo=False):
             patterns=load_patterns(conn)
         progress_summary(totals['current_days'],totals['last_30_days'])
 
-        with st.container(key="progress_last30_section"):
+        with st.container(
+            key="progress_last30_section",
+            gap=8,
+        ):
             progress_section_header("Последние 30 дней")
             progress_30_day_grid(progress_day_states(periods,episode_times))
 
@@ -2298,7 +2304,10 @@ def render_progress(demo=False):
         recent=df[df.created_at>=week_start] if not df.empty else df
         averages={key:(float(recent[key].mean()) if not recent.empty else None)
                   for key in ('mood','stress','craving','sleep')}
-        with st.container(key="progress_week_section"):
+        with st.container(
+            key="progress_week_section",
+            gap=8,
+        ):
             progress_section_header("Эта неделя")
             progress_weekly_metrics(averages)
             progress_navigation_card("Недельный отчёт","Подробнее о состоянии за неделю","weekly",key="weekly_report")
@@ -2307,14 +2316,20 @@ def render_progress(demo=False):
         milestones=[("7 дней","Неделя текущей серии",days>=7),
                     ("30 дней","Месяц текущей серии",days>=30),
                     ("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
-        with st.container(key="progress_achievements_section"):
+        with st.container(
+            key="progress_achievements_section",
+            gap=8,
+        ):
             progress_section_header("Достижения")
             progress_achievements(milestones)
             progress_navigation_card("Все достижения","Посмотреть значимые этапы","achievements",key="achievements")
 
         confirmed=[item for item in patterns if item['status']=='confirmed']
         pending=[item for item in patterns if item['status']=='pending']
-        with st.container(key="progress_patterns_section"):
+        with st.container(
+            key="progress_patterns_section",
+            gap=8,
+        ):
             progress_section_header("Личные закономерности")
             progress_pattern((confirmed or pending or [None])[0])
             progress_navigation_card("Все закономерности","Подтвердить или отклонить наблюдения","patterns",key="patterns")
