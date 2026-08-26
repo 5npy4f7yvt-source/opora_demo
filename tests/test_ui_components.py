@@ -5,7 +5,8 @@ import pytest
 from icons import ICON_NAMES, icon
 from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, card,
     _navigate, display_text, empty_state, format_home_metric, hero_image, image_data_uri,
-    home_primary_action, home_support_action, metric_card, metric_grid, nav_row,
+    home_primary_action, home_reason_card, home_section_header, home_support_action,
+    metric_card, metric_grid, nav_row,
     resolve_route, screen_header, DESIGN_SYSTEM_CSS, MATERIAL_ICONS)
 
 def test_missing_values_are_human_friendly():
@@ -125,3 +126,13 @@ def test_home_sleep_format_and_scoped_actions():
     sos = home_support_action('Мне сейчас тяжело', 'Быстрые шаги', 'sos',
                               icon_name='shield', tone='coral', render=False)
     assert sos[2:] == ('sos', 'coral')
+
+
+def test_home_visual_components_remain_scoped():
+    metrics = metric_grid(metric_card('Сон', '8 ч', 'bedtime', render=False),
+                          home=True, render=False)
+    assert 'opora-metric-grid--home' in metrics
+    assert 'opora-home-section-header' in home_section_header('Сегодня', render=False)
+    reason = home_reason_card('<Моя причина>', render=False)
+    assert 'opora-home-reason' in reason and '&lt;Моя причина&gt;' in reason
+    assert 'rgba(24,35,30,.72) 0%' in inspect.getsource(hero_image)
