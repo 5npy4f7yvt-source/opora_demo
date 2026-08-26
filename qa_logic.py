@@ -23,12 +23,16 @@ def weekly_data_message(checkin_count, sos_count):
 
 
 def demo_home_snapshot():
-    """Return a fresh, isolated set of presentation-only Home demo values."""
-    return {"days": 24, "last30": 27, "checkins_week": 6, "mood": 7, "stress": 4,
-            "craving": 2, "sleep": 7,
-            "reason": "Хочу вернуть здоровье и снова заниматься спортом.", "sos": 2,
-            "reminders": [("09:00", "Завтрак"), ("18:30", "Встреча группы"),
-                          ("21:00", "Вечерний check-in")]}
+    """Compatibility view of Home values from the central demo provider."""
+    from demo_data import demo_snapshot
+    snapshot = demo_snapshot()
+    latest = snapshot.checkins[-1]
+    return {"days": snapshot.current_days, "last30": snapshot.last_30_days,
+            "checkins_week": len(snapshot.checkins_between(
+                snapshot.today - timedelta(days=6), snapshot.today)),
+            **{key: latest[key] for key in ("mood", "stress", "craving", "sleep")},
+            "reason": snapshot.profile["reason"], "sos": len(snapshot.sos_entries),
+            "reminders": snapshot.profile["reminders"]}
 
 
 def home_checkin_label(has_today_checkin):
