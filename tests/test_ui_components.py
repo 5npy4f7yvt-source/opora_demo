@@ -1,5 +1,7 @@
 import inspect
 import math
+import ast
+from pathlib import Path
 
 import streamlit as st
 
@@ -32,12 +34,19 @@ def test_bottom_navigation_contract():
     assert all(icon.startswith(":material/") for icon in icons)
     assert "icon" in inspect.signature(st.button).parameters
 
-    css_source = inspect.getsource(inject_design_system)
-    for contract in ("display:flex!important", "flex-direction:row!important",
-                     "flex-wrap:nowrap!important", "position:fixed!important",
-                     "env(safe-area-inset-bottom", "width:100%!important",
-                     "transform:none!important"):
-        assert contract in css_source
+    app_source = (Path(__file__).parents[1] / "app.py").read_text()
+    tree = ast.parse(app_source)
+    nav_node = next(node for node in tree.body
+                    if isinstance(node, ast.FunctionDef)
+                    and node.name == "render_bottom_navigation")
+    source = ast.get_source_segment(app_source, nav_node)
+    assert "with st.bottom:" in source
+    assert "horizontal=True" in source
+    assert "wrap=False" in source
+    assert "horizontal_alignment=\"distribute\"" in source
+    assert "st.columns" not in source
+    assert "position:fixed" not in DESIGN_SYSTEM_CSS
+    assert "translateX" not in DESIGN_SYSTEM_CSS
 
 
 def test_global_design_tokens_and_phone_shell_contract():
@@ -45,10 +54,14 @@ def test_global_design_tokens_and_phone_shell_contract():
                   "--opora-accent", "--opora-danger-soft", "--opora-space-4",
                   "--opora-radius-card", "--opora-shadow-card"):
         assert token in DESIGN_SYSTEM_CSS
-    assert "max-width:420px" in DESIGN_SYSTEM_CSS
+    assert "width:410px" in DESIGN_SYSTEM_CSS
     assert "@media(max-width:600px)" in DESIGN_SYSTEM_CSS
     assert "border-radius:0" in DESIGN_SYSTEM_CSS
     assert "env(safe-area-inset-bottom" in DESIGN_SYSTEM_CSS
+    assert '[data-testid="stMain"]' in DESIGN_SYSTEM_CSS
+    assert '[data-testid="stMainBlockContainer"]' in DESIGN_SYSTEM_CSS
+    assert '[data-testid="stAppViewContainer"]>.main' not in DESIGN_SYSTEM_CSS
+    assert ".block-container" not in DESIGN_SYSTEM_CSS
 
 
 def test_visual_helpers_return_escaped_safe_markup():
