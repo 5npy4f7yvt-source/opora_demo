@@ -190,3 +190,22 @@ def test_home_horizontal_children_can_shrink_regression():
     assert 'with st.bottom:' in source
     assert 'key="bottom_nav",horizontal=True,wrap=False' in source
     assert 'st.button(label,key=f"bottom_nav_{route}"' in source
+
+
+def test_final_home_geometry_and_today_columns_contract():
+    home_css = DESIGN_SYSTEM_CSS.split(
+        '/* Home visual rhythm is deliberately isolated', 1)[1].split(
+        '[data-testid="stButton"] button[kind="primary"]', 1)[0]
+    assert '.opora-hero--home{width:100%;max-width:100%;height:180px' in home_css
+    assert ('grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;'
+            'margin-bottom:14px') in home_css
+    assert ('height:82px;min-height:82px;margin:0;padding:11px 13px') in home_css
+    assert '[class*="st-key-home_primary_"]{margin:0!important}' in home_css
+    assert '.opora-home-reason{width:100%;margin:20px 0 14px;padding:13px 15px' in home_css
+    assert 'height:76px!important;min-height:76px!important' in home_css
+    assert '.st-key-home_today_header{width:100%;max-width:100%;min-width:0;margin:22px 0 10px!important}' in home_css
+    assert ('grid-template-columns:58px minmax(0,1fr)') in home_css
+
+    source = inspect.getsource(home_section_header)
+    assert "st.columns([4,1],gap='small',vertical_alignment='center',wrap=False)" in source
+    assert source.count('st.button(') == 1
