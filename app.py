@@ -17,7 +17,8 @@ from ui_components import (
     metric_card, metric_grid, nav_row, reminder_rows,
     progress_30_day_grid, progress_achievements, progress_navigation_card,
     progress_pattern, progress_summary, progress_weekly_metrics,
-    screen_header, section_header,
+    progress_metric_cards, progress_compact_rows, progress_report_summary,
+    progress_full_achievements, progress_pattern_item, screen_header, section_header,
 )
 
 from patterns import (confirmed_patterns_payload, create_patterns_table,
@@ -787,62 +788,91 @@ def get_confirmed_patterns_context():
         return confirmed_patterns_payload(conn)
 
 
-def render_personal_patterns():
-    st.subheader("Мои закономерности")
-    st.caption(
-        "Опора ищет только простые повторения в локальных записях. Это не прогноз, "
-        "не диагноз и не утверждение о причинах."
-    )
+def render_personal_patterns(*,progress_family=False):
+    if not progress_family:
+        st.subheader("Мои закономерности")
+        st.caption(
+            "Опора ищет только простые повторения в локальных записях. Это не прогноз, "
+            "не диагноз и не утверждение о причинах."
+        )
+        with closing(get_conn()) as conn, conn:
+            recalculate_patterns(conn)
+            patterns = load_patterns(conn)
+        confirmed = [item for item in patterns if item["status"] == "confirmed"]
+        pending = [item for item in patterns if item["status"] == "pending"]
+
+        st.markdown("#### Я подтвердил")
+        if not confirmed:
+            st.caption("Пока нет подтверждённых закономерностей.")
+        for item in confirmed:
+            with st.container(border=True):
+                st.write(item["text"])
+                with st.expander("Почему Опора это заметила?"):
+                    st.write(item["evidence"]["explanation"])
+                    st.caption(f"Основано на записях: {item['record_count']}")
+                confirm_delete = st.checkbox(
+                    "Подтверждаю удаление вывода",
+                    key=f"pattern_delete_confirm_{item['id']}",
+                )
+                if st.button("Удалить закономерность", key=f"pattern_delete_{item['id']}",
+                             disabled=not confirm_delete):
+                    update_pattern_status(item["id"], "deleted")
+                    st.success("Закономерность удалена. Исходные check-in и SOS-записи сохранены.")
+                    st.rerun()
+
+        st.markdown("#### Опора заметила")
+        if not pending:
+            st.info(
+                "Опора пока собирает информацию. Со временем здесь могут появиться "
+                "персональные закономерности."
+            )
+        for item in pending:
+            with st.container(border=True):
+                st.markdown("**Я заметил кое-что**")
+                st.write(item["text"])
+                st.write("Похоже ли это на твою ситуацию?")
+                with st.expander("Почему Опора это заметила?"):
+                    st.write(item["evidence"]["explanation"])
+                    st.caption(f"Основано на записях: {item['record_count']}")
+                yes, no, unsure = st.columns(3)
+                if yes.button("Да, похоже", key=f"pattern_yes_{item['id']}",
+                              use_container_width=True):
+                    update_pattern_status(item["id"], "confirmed")
+                    st.rerun()
+                if no.button("Нет", key=f"pattern_no_{item['id']}", use_container_width=True):
+                    update_pattern_status(item["id"], "rejected")
+                    st.rerun()
+                if unsure.button("Не уверен", key=f"pattern_unsure_{item['id']}",
+                                 use_container_width=True):
+                    st.info("Хорошо. Вывод останется неподтверждённым, к нему можно вернуться позже.")
+        return
+
     with closing(get_conn()) as conn, conn:
         recalculate_patterns(conn)
-        patterns = load_patterns(conn)
-    confirmed = [item for item in patterns if item["status"] == "confirmed"]
-    pending = [item for item in patterns if item["status"] == "pending"]
+        patterns=load_patterns(conn)
+    confirmed=[item for item in patterns if item["status"]=="confirmed"]
+    pending=[item for item in patterns if item["status"]=="pending"]
 
-    st.markdown("#### Я подтвердил")
+    section_header("Подтверждённые")
     if not confirmed:
-        st.caption("Пока нет подтверждённых закономерностей.")
+        progress_report_summary("Пока нет подтверждённых наблюдений","Здесь появятся только закономерности, которые ты узнаешь в себе.")
     for item in confirmed:
-        with st.container(border=True):
-            st.write(item["text"])
-            with st.expander("Почему Опора это заметила?"):
-                st.write(item["evidence"]["explanation"])
-                st.caption(f"Основано на записях: {item['record_count']}")
-            confirm_delete = st.checkbox(
-                "Подтверждаю удаление вывода",
-                key=f"pattern_delete_confirm_{item['id']}",
-            )
-            if st.button("Удалить закономерность", key=f"pattern_delete_{item['id']}",
-                         disabled=not confirm_delete):
-                update_pattern_status(item["id"], "deleted")
-                st.success("Закономерность удалена. Исходные check-in и SOS-записи сохранены.")
-                st.rerun()
+        progress_pattern_item(item,confirmed=True)
+        confirm_delete=st.checkbox("Подтверждаю удаление вывода",key=f"pattern_delete_confirm_{item['id']}")
+        if st.button("Удалить закономерность",key=f"pattern_delete_{item['id']}",disabled=not confirm_delete):
+            update_pattern_status(item["id"],"deleted");st.success("Закономерность удалена. Исходные записи сохранены.");st.rerun()
 
-    st.markdown("#### Опора заметила")
+    section_header("Ожидают подтверждения")
     if not pending:
-        st.info(
-            "Опора пока собирает информацию. Со временем здесь могут появиться "
-            "персональные закономерности."
-        )
+        progress_report_summary("Опора пока собирает информацию","Новые наблюдения могут появиться только на основе твоих записей.")
     for item in pending:
-        with st.container(border=True):
-            st.markdown("**Я заметил кое-что**")
-            st.write(item["text"])
-            st.write("Похоже ли это на твою ситуацию?")
-            with st.expander("Почему Опора это заметила?"):
-                st.write(item["evidence"]["explanation"])
-                st.caption(f"Основано на записях: {item['record_count']}")
-            yes, no, unsure = st.columns(3)
-            if yes.button("Да, похоже", key=f"pattern_yes_{item['id']}",
-                          use_container_width=True):
-                update_pattern_status(item["id"], "confirmed")
-                st.rerun()
-            if no.button("Нет", key=f"pattern_no_{item['id']}", use_container_width=True):
-                update_pattern_status(item["id"], "rejected")
-                st.rerun()
-            if unsure.button("Не уверен", key=f"pattern_unsure_{item['id']}",
-                             use_container_width=True):
-                st.info("Хорошо. Вывод останется неподтверждённым, к нему можно вернуться позже.")
+        progress_pattern_item(item)
+        with st.container(key=f"pattern_actions_{item['id']}"):
+            yes,no=st.columns(2,gap="small")
+            if yes.button("Подтвердить",key=f"pattern_yes_{item['id']}",use_container_width=True):
+                update_pattern_status(item["id"],"confirmed");st.rerun()
+            if no.button("Не похоже",key=f"pattern_no_{item['id']}",use_container_width=True):
+                update_pattern_status(item["id"],"rejected");st.rerun()
 
 
 def render_profile():
@@ -1587,168 +1617,67 @@ def render_nutrition():
 
 
 def render_weekly():
-    if st.button("← Вернуться на главный экран"):
-        st.session_state.page = "home"
-        st.rerun()
-    st.header("📅 Моя неделя")
+    """Present the existing weekly calculations as a calm mobile report."""
+    screen_header("Недельный отчёт", "Состояние и поддержка за выбранную неделю", back_route="progress")
     all_checkins = load_checkins()
     with closing(get_conn()) as conn:
         first_sos = conn.execute("SELECT MIN(created_at) FROM sos_entries").fetchone()[0]
-    candidates = []
-    if not all_checkins.empty:
-        candidates.append(all_checkins["created_at"].min().date())
-    if first_sos:
-        candidates.append(datetime.fromisoformat(first_sos).date())
-    max_offset = max(((date.today() - min(candidates)).days // 7), 0) if candidates else 0
-    offset = st.selectbox(
-        "Период", range(max_offset + 1),
-        format_func=lambda value: (
-            "Последние 7 дней" if value == 0 else
-            f"{week_period(value)[0].strftime('%d.%m.%Y')} — {week_period(value)[1].strftime('%d.%m.%Y')}"
-        ),
-    )
-    start, end = week_period(offset)
-    current = build_weekly_summary(start, end)
-    previous = build_weekly_summary(start - timedelta(days=7), start - timedelta(days=1))
+    candidates=[]
+    if not all_checkins.empty:candidates.append(all_checkins["created_at"].min().date())
+    if first_sos:candidates.append(datetime.fromisoformat(first_sos).date())
+    max_offset=max(((date.today()-min(candidates)).days//7),0) if candidates else 0
+    offset=st.selectbox("Период",range(max_offset+1),format_func=lambda value:(
+        "Последние 7 дней" if value==0 else
+        f"{week_period(value)[0].strftime('%d.%m.%Y')} — {week_period(value)[1].strftime('%d.%m.%Y')}"))
+    start,end=week_period(offset)
+    current=build_weekly_summary(start,end)
     st.caption(f"{start.strftime('%d.%m.%Y')} — {end.strftime('%d.%m.%Y')}")
 
-    sparse_message = weekly_data_message(current["checkin_count"], current["sos_count"])
-    if sparse_message:
-        st.info(sparse_message)
+    count=current["checkin_count"]
+    summary_title=f"{count} отметок состояния" if count else "Пока нет отметок состояния"
+    summary_body=weekly_data_message(count,current["sos_count"]) or "Отчёт собран только из сохранённых данных."
+    progress_report_summary(summary_title,summary_body)
 
-    cols = st.columns(2)
-    values = [
-        ("Check-in", current["checkin_count"]),
-        ("Настроение", current["averages"]["mood"]),
-        ("Стресс", current["averages"]["stress"]),
-        ("Тяга", current["averages"]["craving"]),
-        ("Качество сна", current["averages"]["sleep"]),
-        ("SOS-эпизоды", current["sos_count"]),
-        ("Завершено SOS", current["completed_sos_count"]),
-        ("Дней трезвости к концу недели", current["sobriety_days_end"]),
-    ]
-    for index, (label, value) in enumerate(values):
-        shown = "Нет данных" if value is None else (f"{value:.1f}/10" if isinstance(value, float) else str(value))
-        cols[index % 2].metric(label, shown)
+    section_header("Состояние")
+    averages=current["averages"]
+    def score(key,suffix="/10"):
+        value=averages[key]
+        return "Нет данных" if value is None else f"{value:.1f}{suffix}"
+    progress_metric_cards((("Настроение",score("mood")),("Стресс",score("stress")),
+                           ("Тяга",score("craving")),("Сон",score("sleep"," ч"))))
 
-    st.subheader("Питание")
-    nutrition = current["nutrition"]
-    food_cols = st.columns(3)
-    food_cols[0].metric("Дней с регулярными приёмами", nutrition["regular_days"])
-    food_cols[1].metric("Отмечено пропусков", nutrition["skipped_meals"])
-    food_cols[2].metric("Субъективная энергия",
-                        f"{nutrition['average_energy']:.1f}/10" if nutrition["average_energy"] is not None else "Нет данных")
-    irregular_days = {row[0] for row in nutrition["days"] if (row[1] or 0) < (load_settings(DB_FILE)["desired_meals"] or 3)}
-    stressed_days = set()
-    if not current["checkins"].empty:
-        stressed_days = set(current["checkins"].loc[current["checkins"]["stress"] >= 7,
-                          "created_at"].astype(str).str[:10])
-    if len(nutrition["days"]) >= 3 and len(irregular_days & stressed_days) >= 2:
-        st.info("В нескольких днях с нерегулярным питанием также отмечался высокий стресс.")
+    section_header("Поддержка")
+    progress_compact_rows((("SOS-эпизоды",current["sos_count"]),
+                           ("Завершено SOS",current["completed_sos_count"]),
+                           ("Дней трезвости к концу недели",current["sobriety_days_end"])))
 
-    if previous["checkin_count"]:
-        st.subheader("Изменения относительно предыдущей недели")
-        for key, label in (("mood", "Настроение"), ("stress", "Стресс"),
-                           ("craving", "Тяга"), ("sleep", "Сон")):
-            _metric_change(label, current["averages"][key], previous["averages"][key])
+    section_header("Привычки и забота")
+    nutrition=current["nutrition"]
+    energy=("Нет данных" if nutrition["average_energy"] is None
+            else f'{nutrition["average_energy"]:.1f}/10')
+    progress_compact_rows((("Дней с регулярным питанием",nutrition["regular_days"]),
+                           ("Отмечено пропусков",nutrition["skipped_meals"]),
+                           ("Субъективная энергия",energy)))
 
-    st.subheader("Динамика")
+    section_header("Динамика")
     if current["checkins"].empty:
-        st.caption("Нет check-in за этот период.")
+        progress_report_summary("Нет данных","Добавляй отметки состояния, чтобы увидеть изменения.")
     else:
-        chart = current["checkins"].copy()
-        chart["created_at"] = pd.to_datetime(chart["created_at"])
-        chart = chart.set_index("created_at")
-        labels = {"mood": "Настроение", "stress": "Стресс", "craving": "Тяга", "sleep": "Сон"}
-        for key, label in labels.items():
-            st.caption(label)
-            st.line_chart(chart[[key]], height=140)
+        triggers=current["frequent_triggers"]
+        text=(f"Чаще отмечалось: {triggers[0][0]}." if triggers else
+              "На этой неделе сохранены отметки состояния без повторяющегося триггера.")
+        progress_report_summary("Неделя в записях",text)
 
-    st.subheader("Самые сложные моменты")
-    moments = []
-    for _, row in current["checkins"].iterrows():
-        moments.append({"when": row["created_at"], "craving": row["craving"],
-                        "stress": row["stress"], "trigger": row["trigger_text"]})
-    for entry in current["sos_entries"]:
-        moments.append({"when": entry["created_at"], "craving": entry["craving_before"],
-                        "stress": entry["stress_before"], "trigger": entry["situation_text"],
-                        "after": entry["craving_after"], "helped": entry["primary_action"]})
-    for moment in sorted(moments, key=lambda item: item["craving"] or -1, reverse=True)[:3]:
-        when = pd.to_datetime(moment["when"])
-        st.markdown(f"**{when.strftime('%d.%m, %H:%M')}**")
-        st.write(f"Тяга: {moment['craving']}/10 · Стресс: {moment['stress']}/10")
-        if moment.get("trigger"):
-            st.write(f"Триггер: {moment['trigger']}")
-        if moment.get("after") is not None:
-            st.write(f"Тяга: {moment['craving']} → {moment['after']}")
-        if moment.get("helped"):
-            st.write(f"Что помогло: {moment['helped']}")
-    if not moments:
-        st.caption("Пока нет записей о сложных моментах.")
-
-    st.subheader("Частые триггеры недели")
-    if current["frequent_triggers"]:
-        st.write("На этой неделе чаще других отмечались:")
-        for index, (trigger, count) in enumerate(current["frequent_triggers"][:5], 1):
-            st.write(f"{index}. {trigger} — {count} раз")
-    else:
-        st.caption("Триггеры пока не отмечались.")
-
-    st.subheader("Что помогало")
-    if not current["actions"]:
-        st.info("Пока недостаточно случаев, чтобы увидеть устойчивую закономерность.")
-    for action, stats in sorted(current["actions"].items(), key=lambda item: -item[1]["count"]):
-        st.markdown(f"**{action}**")
-        st.write(f"Использовано {stats['count']} раз")
-        if stats["count"] >= 2:
-            st.write(f"Средняя тяга: {stats['before']/stats['count']:.1f} → {stats['after']/stats['count']:.1f}")
-        else:
-            st.caption("Пока недостаточно случаев, чтобы увидеть устойчивую закономерность.")
-
-    high = [m for m in moments if (m["craving"] or 0) >= 7]
-    st.subheader("Время сложных состояний")
-    if len(high) < 2:
-        st.caption("Пока недостаточно данных для распределения по времени суток.")
-    else:
-        periods = Counter()
-        for moment in high:
-            hour = pd.to_datetime(moment["when"]).hour
-            periods["Утро" if 6 <= hour < 12 else "День" if 12 <= hour < 18 else
-                    "Вечер" if 18 <= hour < 24 else "Ночь"] += 1
-        for name in ("Утро", "День", "Вечер", "Ночь"):
-            st.write(f"{name} — {periods[name]} эпизодов")
-        leader, count = periods.most_common(1)[0]
-        if list(periods.values()).count(count) == 1:
-            st.caption(f"На этой неделе высокая тяга чаще отмечалась: {leader.lower()}.")
-
-    st.subheader("Что получилось на этой неделе")
-    wins = [f"{current['checkin_count']} check-in"] if current["checkin_count"] else []
-    if current["sos_count"]:
-        wins.append(f"{current['sos_count']} раз обратился за поддержкой")
-    if current["completed_sos_count"]:
-        wins.append(f"завершено сложных эпизодов: {current['completed_sos_count']}")
-    if current["sobriety_days_end"] is not None:
-        week_start_days = sobriety_days(load_sobriety_start_date(), start - timedelta(days=1))
-        wins.append(f"{max(current['sobriety_days_end'] - week_start_days, 0)} дополнительных дней трезвости")
-    for win in wins:
-        st.write(f"• {win}")
-    if not wins:
-        st.caption("Здесь появятся фактические достижения за неделю.")
-
-    st.subheader("Личная рефлексия")
-    reflection = current["reflection"]
+    section_header("Личная рефлексия")
+    reflection=current["reflection"]
     with st.form(f"weekly_reflection_{start}"):
-        hardest = st.text_area("Что было самым сложным на этой неделе?", value=reflection["hardest"])
-        helped = st.text_area("Что помогло тебе больше всего?", value=reflection["helped_most"])
-        next_week = st.text_area("Что ты хочешь попробовать на следующей неделе?", value=reflection["next_week"])
-        if st.form_submit_button("Сохранить рефлексию", use_container_width=True):
-            save_weekly_reflection(start, hardest, helped, next_week)
+        hardest=st.text_area("Что было самым сложным на этой неделе?",value=reflection["hardest"])
+        helped=st.text_area("Что помогло тебе больше всего?",value=reflection["helped_most"])
+        next_week=st.text_area("Что ты хочешь попробовать на следующей неделе?",value=reflection["next_week"])
+        if st.form_submit_button("Сохранить рефлексию",use_container_width=True):
+            save_weekly_reflection(start,hardest,helped,next_week)
             st.success("Рефлексия сохранена.")
-    reason = daily_reason(load_sobriety_reasons(), end)
-    if reason:
-        st.info(f"Ты писал, что одна из твоих причин — {reason}.")
     st.caption("Отчёт основан только на сохранённых данных. Он не ставит диагнозов и не прогнозирует срыв.")
-
 
 def render_emergency_block():
     """Reuse the application's emergency guidance without treatment advice."""
@@ -2369,7 +2298,7 @@ def render_progress(demo=False):
     averages={key:(float(recent[key].mean()) if not recent.empty else None)
               for key in ('mood','stress','craving','sleep')}
     progress_weekly_metrics(averages)
-    progress_navigation_card("Недельный отчёт","Коротко о том, как прошла неделя","weekly",key="weekly_report")
+    progress_navigation_card("Недельный отчёт","Подробнее о состоянии за неделю","weekly",key="weekly_report")
 
     section_header("Достижения")
     days=totals['current_days'] or 0; checks=len(df)
@@ -2400,13 +2329,13 @@ def render_statistics():
 def render_achievements():
     screen_header("Достижения", "Без соревнования — только значимые шаги", back_route="progress")
     start=load_sobriety_start_date(); days=sobriety_days(start) if start else 0; checks=len(load_checkins())
-    milestones=[("7 дней", days>=7, "Неделя текущей серии"),("30 дней", days>=30,"Месяц текущей серии"),("Регулярные отметки", checks>=7,"Семь сохранённых check-in")]
-    for title,done,body in milestones: info_card(title, body if done else "Пока впереди", surface="accent" if done else "soft", icon_name="check" if done else "calendar")
+    milestones=[("7 дней", "Неделя текущей серии", days>=7),("30 дней", "Месяц текущей серии",days>=30),("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
+    progress_full_achievements(milestones)
 
 
 def render_patterns_page():
-    screen_header("Мои закономерности", "Подтверждай только то, что узнаёшь в себе", back_route="progress")
-    render_personal_patterns()
+    screen_header("Личные закономерности", "Подтверждай только то, что узнаёшь в себе", back_route="progress")
+    render_personal_patterns(progress_family=True)
 
 
 def render_support_hub():

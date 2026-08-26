@@ -9,6 +9,8 @@ from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, c
     metric_card, metric_grid, nav_row,
     progress_30_day_grid, progress_achievements, progress_navigation_card,
     progress_pattern, progress_summary, progress_weekly_metrics,
+    progress_metric_cards, progress_compact_rows, progress_full_achievements,
+    progress_pattern_item,
     resolve_route, screen_header, DESIGN_SYSTEM_CSS, MATERIAL_ICONS)
 
 def test_missing_values_are_human_friendly():
@@ -224,13 +226,28 @@ def test_progress_calendar_keeps_missing_data_neutral():
 
 def test_progress_sparse_week_and_previews_use_only_supplied_data():
     week=progress_weekly_metrics({'mood':7,'stress':None},render=False)
-    assert 'Настроение' in week and '7/10' in week and 'Стресс' not in week
+    assert 'Настроение' in week and '7/10' in week and 'Стресс' in week
+    assert 'Нет данных' in week and 'Нет данн...' not in week
     empty=progress_weekly_metrics({},render=False)
-    assert 'Пока мало данных' in empty and 'None' not in empty
+    assert empty.count('Нет данных') == 4 and 'None' not in empty
     achievements=progress_achievements([(str(i),f'Этап {i}',True) for i in range(5)],render=False)
     assert achievements.count('opora-progress-achievement ') == 3
     pattern=progress_pattern({'text':'Существующее наблюдение','record_count':4},render=False)
     assert 'Существующее наблюдение' in pattern and '4' in pattern
+
+
+def test_progress_family_cards_keep_complete_missing_values_and_real_states():
+    metrics=progress_metric_cards((("Сон",None),("Тяга","Нет данных")),render=False)
+    rows=progress_compact_rows((("SOS",None),),render=False)
+    assert metrics.count("Нет данных")==2 and "Нет данн..." not in metrics
+    assert "Нет данных" in rows and "text-overflow" not in metrics+rows
+    achievements=progress_full_achievements((("7 дней","Неделя",False),),render=False)
+    assert "Впереди" in achievements and "Пока впереди" not in achievements
+    supplied={"text":"Только сохранённое наблюдение","record_count":3,
+              "evidence":{"explanation":"Фактическое объяснение"}}
+    pattern=progress_pattern_item(supplied,render=False)
+    assert "Только сохранённое наблюдение" in pattern
+    assert "прогноз" not in pattern.lower()
 
 
 def test_progress_controls_and_css_are_strictly_scoped():
