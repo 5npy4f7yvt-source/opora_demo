@@ -268,7 +268,7 @@ def test_shared_hub_design_book_and_action_rail_contract():
     content_rail=DESIGN_SYSTEM_CSS.split(
         '[class*="st-key-hub_action_"] button > div{',1)[1].split('}',1)[0]
     for declaration in ('display:flex!important', 'justify-content:flex-start!important',
-                        'width:100%!important', 'gap:13px!important'):
+                        'width:100%!important', 'gap:16px!important'):
         assert declaration in content_rail
     assert 'flex:0 0 32px' in DESIGN_SYSTEM_CSS
     markdown=DESIGN_SYSTEM_CSS.split(
