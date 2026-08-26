@@ -2199,13 +2199,6 @@ def render_home(demo=False):
         hour = datetime.now().hour
         greeting = "Доброе утро" if hour < 12 else ("Добрый день" if hour < 18 else "Добрый вечер")
         _home_header(greeting)
-        st.markdown(
-            '<div style="font-size:11px;font-weight:700;color:#B42318;'
-            'background:#FEE4E2;padding:4px 8px;border-radius:6px;'
-            'display:inline-block;">UI BUILD: PR51-CHECK</div>',
-            unsafe_allow_html=True,
-        )
-
         # Demo is an isolated presentation snapshot; real mode only reads persisted rows.
         snap = demo_snapshot() if demo else None
         df = pd.DataFrame() if demo else load_checkins()
@@ -2426,7 +2419,6 @@ def render_checkin():
 
 def render_demo_settings():
     screen_header("Настройки демо", "Фиктивные данные не смешиваются с локальными", back_route="about")
-    st.write("Current UI build: PR51-CHECK")
     enabled=st.toggle("Demo mode",value=st.session_state.get("demo_mode",False),key="demo_settings_toggle")
     if enabled != (get_setting("demo_mode","0")=="1"):
         set_setting("demo_mode",int(enabled)); st.session_state.demo_mode=enabled

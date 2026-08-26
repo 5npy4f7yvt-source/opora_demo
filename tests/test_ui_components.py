@@ -287,6 +287,46 @@ def test_five_hubs_share_layout_primitives_without_global_gap_hack():
     assert '.opora-progress-section-header' in DESIGN_SYSTEM_CSS  # legacy detail primitive remains supported
 
 
+def test_hub_layout_foundation_contract(monkeypatch):
+    calls=[]
+
+    class Container:
+        def __enter__(self):
+            calls.append("enter")
+
+        def __exit__(self, *args):
+            calls.append("exit")
+
+    def container(*, key, gap):
+        calls.append((key, gap))
+        return Container()
+
+    monkeypatch.setattr("ui_components.st.container", container)
+    monkeypatch.setattr("ui_components.section_header", lambda title: calls.append(("title", title)))
+
+    hub_screen("home")
+    assert calls == [("hub_screen_home", "small")]
+
+    calls.clear()
+    with hub_section("Достижения", key="progress_achievements"):
+        calls.append("content")
+    assert calls == [
+        ("hub_section_progress_achievements", "small"),
+        "enter",
+        ("title", "Достижения"),
+        "content",
+        "exit",
+    ]
+    assert inspect.isgeneratorfunction(hub_section.__wrapped__)
+
+
+def test_layout_css_and_deployment_marker_regressions():
+    assert '[data-testid="stVerticalBlock"]:has(.opora-home-header)' not in DESIGN_SYSTEM_CSS
+    assert 'padding:16px calc(76px + var(--safe))' not in DESIGN_SYSTEM_CSS
+    assert 'padding:16px 16px calc(76px + var(--safe)) 16px' in DESIGN_SYSTEM_CSS
+    assert "PR51-CHECK" not in Path("app.py").read_text(encoding="utf-8")
+
+
 def test_frozen_navigation_and_sos_contracts_remain_intact():
     import app
     assert tuple(x[1] for x in NAV_ITEMS)==('home','progress','support','care','about')
