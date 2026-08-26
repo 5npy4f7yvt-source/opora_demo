@@ -15,6 +15,8 @@ from ui_components import (
     empty_state, format_home_metric, hero_image, info_card, inject_design_system,
     home_primary_action, home_reason_card, home_section_header, home_support_action,
     metric_card, metric_grid, nav_row, reminder_rows,
+    progress_30_day_grid, progress_achievements, progress_navigation_card,
+    progress_pattern, progress_summary, progress_weekly_metrics,
     screen_header, section_header,
 )
 
@@ -36,7 +38,7 @@ from human_support import (CONSENT_OPTIONS, cancel_history_item,
                            list_support_contacts, load_country, load_permissions,
                            save_consultation_request, save_country, save_permissions)
 from qa_logic import (craving_support_level, demo_home_snapshot, home_checkin_label,
-                      home_reminder_preview, weekly_data_message)
+                      home_reminder_preview, progress_day_states, weekly_data_message)
 
 APP_NAME = "Опора"
 DB_FILE = Path(os.environ.get("OPORA_DB_FILE", Path(__file__).resolve().with_name("opora.db")))
@@ -282,7 +284,7 @@ def save_checkin(mood, stress, craving, sleep, trigger_text, note):
 
 
 def load_checkins():
-    with closing(get_conn()) as conn:
+    with closing(get_conn()) as conn, conn:
         df = pd.read_sql_query(
             "SELECT * FROM checkins ORDER BY created_at ASC",
             conn,
@@ -2348,21 +2350,40 @@ def render_home(demo=False):
         nav_row("Добавить напоминание", "Внутри приложения", "reminders", icon_name="plus")
 
 def render_progress(demo=False):
-    screen_header("Прогресс", "Спокойный обзор сохранённых отметок")
-    df = pd.DataFrame() if demo else load_checkins(); snap = demo_snapshot() if demo else None
-    start = load_sobriety_start_date()
-    days = snap["days"] if snap else (sobriety_days(start) if start else "—")
-    week_count = snap["checkins_week"] if snap else (len(df[df.created_at >= pd.Timestamp.now().normalize()-pd.Timedelta(days=6)]) if not df.empty else 0)
-    last30 = snap["last30"] if snap else "—"
-    hero_image("дней в текущей серии", f"{last30} из последних 30 дней без употребления", value=days)
+    screen_header("Прогресс", "Твой путь складывается из каждого дня.")
+    df=load_checkins(); start=load_sobriety_start_date()
+    with closing(get_conn()) as conn:
+        totals=sobriety_metrics(conn) if start else {'current_days':None,'last_30_days':None}
+        periods=load_periods(conn)
+        episode_times=[row[0] for row in conn.execute("SELECT occurred_at FROM use_episodes").fetchall()]
+        recalculate_patterns(conn)
+        patterns=load_patterns(conn)
+    progress_summary(totals['current_days'],totals['last_30_days'])
+
+    section_header("Последние 30 дней")
+    progress_30_day_grid(progress_day_states(periods,episode_times))
+
     section_header("Эта неделя")
-    metric_grid(metric_card("Check-in", week_count, "check", render=False),
-                metric_card("Сложные моменты", snap["sos"] if snap else len(load_completed_sos_entries()), "shield", render=False))
-    section_header("Подробнее")
-    nav_row("Статистика", "График сохранённых состояний", "statistics", icon_name="chart")
-    nav_row("Еженедельный отчёт", "Короткий обзор недели", "weekly", icon_name="calendar")
-    nav_row("Достижения", "Значимые этапы пути", "achievements", icon_name="trophy")
-    nav_row("Мои закономерности", "Подтверждённые личные наблюдения", "patterns", icon_name="insights")
+    week_start=pd.Timestamp.now().normalize()-pd.Timedelta(days=6)
+    recent=df[df.created_at>=week_start] if not df.empty else df
+    averages={key:(float(recent[key].mean()) if not recent.empty else None)
+              for key in ('mood','stress','craving','sleep')}
+    progress_weekly_metrics(averages)
+    progress_navigation_card("Недельный отчёт","Коротко о том, как прошла неделя","weekly",key="weekly_report")
+
+    section_header("Достижения")
+    days=totals['current_days'] or 0; checks=len(df)
+    milestones=[("7 дней","Неделя текущей серии",days>=7),
+                ("30 дней","Месяц текущей серии",days>=30),
+                ("Регулярные отметки","Семь сохранённых check-in",checks>=7)]
+    progress_achievements(milestones)
+    progress_navigation_card("Все достижения","Посмотреть значимые этапы","achievements",key="achievements")
+
+    section_header("Личные закономерности")
+    confirmed=[item for item in patterns if item['status']=='confirmed']
+    pending=[item for item in patterns if item['status']=='pending']
+    progress_pattern((confirmed or pending or [None])[0])
+    progress_navigation_card("Все закономерности","Подтвердить или отклонить наблюдения","patterns",key="patterns")
 
 
 def render_statistics():
