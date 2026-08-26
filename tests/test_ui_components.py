@@ -1,11 +1,13 @@
 import math
 import ast
+from pathlib import Path
 import inspect
 import pytest
 from icons import ICON_NAMES, icon
 from ui_components import (MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, bottom_nav, card,
     _navigate, display_text, empty_state, format_home_metric, hero_image, image_data_uri,
     home_primary_action, home_reason_card, home_section_header, home_support_action,
+    hub_action_card, hub_card_group, hub_screen, hub_section,
     metric_card, metric_grid, nav_row,
     progress_30_day_grid, progress_achievements, progress_navigation_card,
     progress_pattern, progress_summary, progress_weekly_metrics,
@@ -250,54 +252,45 @@ def test_progress_family_cards_keep_complete_missing_values_and_real_states():
     assert "прогноз" not in pattern.lower()
 
 
-def test_progress_controls_and_css_are_strictly_scoped():
-    assert progress_navigation_card('Все достижения','Этапы','achievements',key='test',render=False)[2]=='achievements'
-    assert "key=f'progress_nav_{key}'" in inspect.getsource(progress_navigation_card)
-    assert 'opora-progress-summary' in progress_summary(None,None,render=False)
-    assert '[class*="st-key-progress_nav_"]' in DESIGN_SYSTEM_CSS
-    assert '[class*="st-key-progress_"]' not in DESIGN_SYSTEM_CSS
-    assert '[class*="st-key-progress_nav_"]{width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important}' in DESIGN_SYSTEM_CSS
-    progress_css=DESIGN_SYSTEM_CSS.split('/* Progress presentation',1)[1].split(
-        '/* Home visual rhythm',1)[0]
-    assert 'width:100%!important' in progress_css and 'min-width:0!important' in progress_css
-    assert '100vw' not in progress_css and 'margin:-' not in progress_css
-    assert '[data-testid="stButton"]' not in progress_css
-    assert '.st-key-main_progress_screen>div>[data-testid="stVerticalBlock"]{gap:0!important;row-gap:0!important}' not in progress_css
-    assert '.st-key-progress_last30_section' not in progress_css
-    assert 'margin:20px 0 0!important' not in progress_css
-    for key in ('progress_last30_section','progress_week_section',
-                'progress_achievements_section','progress_patterns_section'):
-        assert key not in progress_css
-    assert 'margin-top:2px!important' not in progress_css
-    assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0!important' not in progress_css
-    markup=progress_section_header('Достижения',render=False)
-    assert 'opora-progress-section-header' in markup
-    assert 'role="heading"' in markup
-    assert 'aria-level="2"' in markup
-    assert '<h2' not in markup
-    assert '.opora-progress-section-header{' in progress_css
-    assert 'padding:0!important' in progress_css
+def test_shared_hub_design_book_and_action_rail_contract():
+    for token, value in (("xs","4px"),("sm","8px"),("md","12px"),
+                         ("lg","16px"),("xl","20px"),("2xl","24px")):
+        assert f"--opora-space-{token}:{value}" in DESIGN_SYSTEM_CSS
+    for declaration in ("--opora-page-inset:16px", "--opora-card-radius:16px",
+                        "--opora-card-border:#E4E8E5", "--opora-background:#F8F8F6",
+                        "--opora-surface:#FFFFFF", "--opora-accent:#4F806C"):
+        assert declaration in DESIGN_SYSTEM_CSS
+    assert hub_action_card('Все достижения','Этапы','achievements',render=False)[2]=='achievements'
+    source=inspect.getsource(nav_row)
+    assert 'hub_action_card(' in source
+    rail=DESIGN_SYSTEM_CSS.split('[class*="st-key-hub_action_"] button{',1)[1].split('}',1)[0]
+    assert 'gap:10px' in rail and 'padding:12px 42px 12px 14px' in rail
+    assert 'flex:0 0 32px' in DESIGN_SYSTEM_CSS
+    assert 'flex:1!important' in DESIGN_SYSTEM_CSS and 'min-width:0!important' in DESIGN_SYSTEM_CSS
 
 
-def test_main_progress_uses_flat_explicit_spacing_without_changing_shared_heading():
+def test_five_hubs_share_layout_primitives_without_global_gap_hack():
     import app
-    source=inspect.getsource(app.render_progress)
-    for key in ('progress_last30_section','progress_week_section',
-                'progress_achievements_section','progress_patterns_section'):
-        assert key not in source
-    assert 'key="main_progress_screen",\n        gap=None,' in source
-    assert 'st.space(12)' in source
-    assert 'st.space(8)' in source
-    assert source.count('st.space(12)') == 4
-    assert source.count('st.space(8)') == 7
-    assert 'progress_navigation_card("Недельный отчёт"' in source
-    weekly_nav=source.index('progress_navigation_card("Недельный отчёт"')
-    achievements_nav=source.index('progress_navigation_card("Все достижения"')
-    assert weekly_nav < source.index('st.space(12)',weekly_nav) < source.index(
-        'progress_section_header("Достижения")')
-    assert achievements_nav < source.index('st.space(12)',achievements_nav) < source.index(
-        'progress_section_header("Личные закономерности")')
-    assert 'progress_section_header(' in source
-    shared=inspect.getsource(section_header)
-    assert 'opora-section-header' in shared
-    assert 'opora-progress-section-header' not in shared
+    renderers=(app.render_home,app.render_progress,app.render_support_hub,app.render_care,app.render_about)
+    names=('home','progress','support','care','about')
+    for renderer,name in zip(renderers,names):
+        assert f'with hub_screen("{name}"):' in inspect.getsource(renderer)
+    progress=inspect.getsource(app.render_progress)
+    assert progress.count('with hub_section(')==4
+    assert 'st.space(' not in progress
+    assert 'progress_navigation_card("Недельный отчёт"' in progress
+    assert 'progress_navigation_card("Все достижения"' in progress
+    assert 'progress_navigation_card("Все закономерности"' in progress
+    assert '[data-testid="stVerticalBlock"]{gap:' not in DESIGN_SYSTEM_CSS
+    assert 'margin:-' not in DESIGN_SYSTEM_CSS
+    assert 'translateY' in DESIGN_SYSTEM_CSS  # chevrons only, never whole sections
+    assert '.opora-progress-section-header' in DESIGN_SYSTEM_CSS  # legacy detail primitive remains supported
+
+
+def test_frozen_navigation_and_sos_contracts_remain_intact():
+    import app
+    assert tuple(x[1] for x in NAV_ITEMS)==('home','progress','support','care','about')
+    assert 'with st.bottom:' in inspect.getsource(bottom_nav)
+    source=Path(inspect.getsourcefile(app)).read_text()
+    assert 'def render_sos():' in source
+    assert 'routes={' in source
