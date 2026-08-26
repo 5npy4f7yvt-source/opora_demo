@@ -297,7 +297,9 @@ def action_row(title,body,key,*,kind='secondary',disabled=False,icon=None):
     return st.button(display_text(title),key=key,type=kind,disabled=disabled,use_container_width=True)
 def back_button(label='Назад',*,key='back',icon=''):return st.button(display_text(label,'Назад'),key=key)
 
+@st.cache_data(show_spinner=False)
 def image_data_uri(path):
+    """Return a data URI for an immutable local image without rereading it per rerun."""
     if not path:return None
     p=Path(path); p=p if p.is_absolute() else ASSET_ROOT/p
     try:r=p.resolve(strict=True);r.relative_to(ASSET_ROOT.resolve())

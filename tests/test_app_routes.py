@@ -53,3 +53,30 @@ def test_progress_family_demo_routes_need_no_real_history(route, tmp_path, monke
     with sqlite3.connect(database) as conn:
         assert conn.execute("SELECT COUNT(*) FROM checkins").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM use_episodes").fetchone()[0] == 0
+
+
+def test_opening_progress_does_not_recalculate_patterns(tmp_path, monkeypatch):
+    database = tmp_path / "read-only-progress.db"
+    monkeypatch.setenv("OPORA_DB_FILE", str(database))
+    bootstrap = AppTest.from_file(APP_FILE, default_timeout=15).run()
+    assert not bootstrap.exception
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO app_settings(key,value) VALUES('onboarding_complete','1') "
+            "ON CONFLICT(key) DO UPDATE SET value='1'"
+        )
+        conn.execute(
+            """INSERT INTO personal_patterns
+               (pattern_key, pattern_type, user_text, detected_at, record_count, evidence_json)
+               VALUES ('test:read-only', 'difficult_times', 'Сохранённое наблюдение',
+                       '2026-01-01T00:00:00', 3, '{"explanation":"test"}')"""
+        )
+
+    app = AppTest.from_file(APP_FILE, default_timeout=15)
+    app.session_state["page"] = "progress"
+    app.run()
+    assert not app.exception
+    with sqlite3.connect(database) as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM personal_patterns WHERE pattern_key='test:read-only'"
+        ).fetchone()[0] == 1

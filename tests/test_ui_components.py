@@ -107,7 +107,12 @@ def test_no_duplicate_visible_routes():
     assert len(VISIBLE_ROUTES)==len(set(VISIBLE_ROUTES))
 
 def test_assets_and_hero_fallback():
-    assert image_data_uri('home_progress.webp').startswith('data:image/webp;base64,')
+    image_data_uri.clear()
+    first = image_data_uri('home_progress.webp')
+    second = image_data_uri('home_progress.webp')
+    assert first == second
+    assert image_data_uri._info.func.__name__ == "image_data_uri"
+    assert first.startswith('data:image/webp;base64,')
     assert image_data_uri('missing.webp') is None
     assert image_data_uri('../../app.py') is None
     assert 'opora-hero--fallback' in hero_image('Опора',image='missing.webp',render=False)
