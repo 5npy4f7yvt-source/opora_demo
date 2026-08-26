@@ -13,7 +13,7 @@ import streamlit as st
 from ui_components import (
     MAIN_ROUTES, NAV_ITEMS, VISIBLE_ROUTES, action_row, bottom_nav, card,
     empty_state, format_home_metric, hero_image, info_card, inject_design_system,
-    metric_card, metric_grid, nav_row, reminder_rows,
+    home_primary_action, home_support_action, metric_card, metric_grid, nav_row, reminder_rows,
     screen_header, section_header,
 )
 
@@ -34,7 +34,8 @@ from human_support import (CONSENT_OPTIONS, cancel_history_item,
                            create_human_support_tables, list_history,
                            list_support_contacts, load_country, load_permissions,
                            save_consultation_request, save_country, save_permissions)
-from qa_logic import craving_support_level, demo_home_snapshot, weekly_data_message
+from qa_logic import (craving_support_level, demo_home_snapshot, home_checkin_label,
+                      home_reminder_preview, weekly_data_message)
 
 APP_NAME = "Опора"
 DB_FILE = Path(os.environ.get("OPORA_DB_FILE", Path(__file__).resolve().with_name("opora.db")))
@@ -2286,7 +2287,7 @@ def render_home(demo=False):
 
     if current_days is None:
         hero_image("Твой путь начинается с первого шага",
-                   "Укажи дату начала, когда будешь готов.", image="home_progress.webp")
+                   "Укажи дату начала, когда будешь готов.", image="home_progress.webp", home=True)
         with st.expander("Указать дату начала"):
             with st.form("home_start_date"):
                 started = st.date_input("Дата начала", max_value=date.today())
@@ -2294,7 +2295,7 @@ def render_home(demo=False):
                     save_sobriety_start_date(started); st.rerun()
     else:
         hero_image("дня в текущей серии", f"{last_30} из последних 30 дней без употребления",
-                   image="home_progress.webp", position="center", value=current_days)
+                   image="home_progress.webp", position="center", value=current_days, home=True)
 
     section_header("Как ты сегодня?")
     mood = values["mood"] if values is not None else None
@@ -2312,9 +2313,8 @@ def render_home(demo=False):
         ),
         metric_card("Сон", format_home_metric(sleep, sleep=True), "bedtime", render=False),
     )
-    checkin_label = "Изменить состояние" if values is not None else "Отметить состояние"
-    nav_row(checkin_label, "Короткая отметка настроения, стресса, тяги и сна", "checkin",
-            icon_name="check", tone="neutral")
+    checkin_label = home_checkin_label(values is not None)
+    home_primary_action(checkin_label, "checkin")
 
     section_header("Почему сегодня стоит продолжать")
     reason = snap["reason"] if snap else daily_reason(load_sobriety_reasons())
@@ -2324,11 +2324,10 @@ def render_home(demo=False):
         card("", "Добавь то, ради чего хочешь продолжать.", surface="accent")
         nav_row("Добавить причину", "Сохранить личную опору", "plan", icon_name="plus")
 
-    section_header("Поддержка")
-    nav_row("Мне сейчас тяжело", "Быстрые шаги, чтобы пережить этот момент", "sos",
-            icon_name="shield", tone="coral")
-    nav_row("Поговорить с человеком", "Связаться с человеком, которому доверяешь", "human_help",
-            icon_name="phone", tone="blue")
+    home_support_action("Мне сейчас тяжело", "Быстрые шаги, чтобы пережить этот момент", "sos",
+                        icon_name="shield", tone="coral")
+    home_support_action("Поговорить с человеком", "Связаться с человеком, которому доверяешь", "human_help",
+                        icon_name="phone", tone="blue")
 
     if snap:
         today_reminders = snap["reminders"]
@@ -2341,7 +2340,7 @@ def render_home(demo=False):
         today_reminders = [(str(row.reminder_time)[:5], row.title) for row in today_rows.head(3).itertuples()]
     section_header("Сегодня", action="Все", action_route="reminders")
     if today_reminders:
-        reminder_rows(today_reminders[:3])
+        reminder_rows(home_reminder_preview(today_reminders))
     else:
         card("Сегодня пока ничего не запланировано", "Можно добавить одно поддерживающее действие.", surface="soft")
     if reminder_count == 0:

@@ -1,6 +1,7 @@
 import pytest
 
-from qa_logic import craving_support_level, weekly_data_message
+from qa_logic import (craving_support_level, home_checkin_label,
+                      home_reminder_preview, weekly_data_message)
 
 
 @pytest.mark.parametrize("value, expected", [
@@ -34,3 +35,13 @@ def test_demo_home_snapshot_has_complete_daily_context():
 
 def test_high_craving_preserves_established_sos_threshold():
     assert craving_support_level(8) == "high"
+
+
+def test_home_cta_reflects_todays_checkin_state():
+    assert home_checkin_label(False) == "Отметить состояние"
+    assert home_checkin_label(True) == "Изменить состояние"
+
+
+def test_home_reminders_are_limited_to_three_in_source_order():
+    reminders = [(f"0{i}:00", f"План {i}") for i in range(5)]
+    assert home_reminder_preview(reminders) == reminders[:3]
