@@ -259,9 +259,10 @@ def test_progress_controls_and_css_are_strictly_scoped():
     assert 'width:100%!important' in progress_css and 'min-width:0!important' in progress_css
     assert '100vw' not in progress_css and 'margin:-' not in progress_css
     assert '[data-testid="stButton"]' not in progress_css
-    assert '.st-key-main_progress_screen>div>[data-testid="stVerticalBlock"]{gap:0!important;row-gap:0!important}' in progress_css
+    assert '.st-key-main_progress_screen>div>[data-testid="stVerticalBlock"]{gap:0!important;row-gap:0!important}' not in progress_css
     assert '.st-key-progress_last30_section' in progress_css
-    assert 'margin:20px 0 0!important' in progress_css
+    assert 'margin:20px 0 0!important' not in progress_css
+    assert '.st-key-progress_patterns_section{width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important}' in progress_css
     assert 'gap:8px!important;row-gap:8px!important' in progress_css
     assert '.st-key-main_progress_screen [data-testid="stVerticalBlock"]{gap:0!important' not in progress_css
     assert 'opora-progress-section-header' in progress_section_header('Раздел',render=False)
